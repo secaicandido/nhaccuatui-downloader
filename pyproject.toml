@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nhaccuatui-downloader"
-version = "0.6.0"
+version = "0.6.1"
 description = "CLI e biblioteca Python para baixar músicas e playlists do NhacCuaTui (conteúdo publicamente acessível ou autorizado)"
 readme = "README.md"
 license = { text = "MIT" }

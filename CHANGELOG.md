@@ -2,6 +2,23 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.6.1] - 2026-12-08
+
+### Corrigido (padrão de metadados do companion do spotify-downloader)
+
+- **Embed com folha limpa**: MP3/FLAC/M4A são carimbados com tags novas —
+  as pré-existentes no ficheiro do NCT (TALB “NhacCuaTui.com”, TENC,
+  copyright/encodedby, comentários Vorbis) já não sobrevivem nem se misturam
+  com os nossos valores.
+- **Enriquecimento estrito**: Deezer/iTunes só aceitam candidatos com
+  título ≥0.85, artista ≥0.75 e duração compatível (≤8s); MusicBrainz e
+  LRCLIB rejeitam durações incompatíveis. Posição no álbum/disco só é
+  preenchida quando o álbum da fonte confere com o álbum conhecido
+  (similaridade ≥0.8) — nunca mais álbum/faixa de um lançamento errado.
+- **Idioma da letra real**: o idioma vem da fonte da letra (LRCLIB, ex.:
+  `pt` → `por`) e, sem fonte, fica `und` em vez de “vie” fixo.
+- Artista-do-álbum gravado como lista (uma fonte “A, B” vira dois valores).
+
 ## [0.6.0] - 2026-12-08
 
 ### Adicionado
