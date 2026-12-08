@@ -1,7 +1,7 @@
 PYTHON ?= python3
 PIP ?= $(PYTHON) -m pip
 
-.PHONY: help install test lint coverage build clean docker run-example
+.PHONY: help install test lint coverage check build clean docker run-example
 
 help:  ## Mostra esta ajuda
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -17,6 +17,9 @@ lint:  ## Roda o ruff
 
 coverage:  ## Roda testes com relatório de cobertura
 	pytest --cov=nhaccuatui_downloader --cov-report=term-missing -q
+
+check:  ## Lint + testes com cobertura (a mesma porta do CI)
+	$(MAKE) lint coverage
 
 build:  ## Gera wheel + sdist em dist/
 	$(PYTHON) -m pip install build
