@@ -1,0 +1,23 @@
+# EditorConfig — https://editorconfig.org
+# Garante o mesmo formato em qualquer editor, sem depender de disciplina manual.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.py]
+indent_size = 4
+
+[*.{yml,yaml,json,html,css,js,toml}]
+indent_size = 2
+
+[*.md]
+# Linhas em branco intencionais (Markdown) não são removidas no fim da linha.
+trim_trailing_whitespace = false
+
+[Makefile]
+indent_style = tab

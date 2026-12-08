@@ -1,0 +1,42 @@
+name: Bug report
+description: Reportar um problema (erro, saída errada, falha de extracção)
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado pelo relato. **Nunca** inclua cookies (`NCT_COOKIE`), URLs
+        assinadas (`st=&e=`) ou credenciais — são temporários e privados.
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu?
+      placeholder: Descreva o problema e o comando exacto usado (sem URLs assinadas).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: O que esperavas?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Como reproduzir?
+      placeholder: Passos, comando e saída de `info <URL> --json` (sem a query assinada).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versão
+      placeholder: "Ex.: v0.7.0 (nhaccuatui-downloader --version)"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Ambiente
+      placeholder: "Ex.: Linux, Python 3.12, via ./run.sh"

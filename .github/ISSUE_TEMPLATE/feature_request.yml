@@ -1,0 +1,24 @@
+name: Feature request
+description: Sugerir uma funcionalidade ou melhoria
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema / necessidade
+      placeholder: Que problema esta funcionalidade resolve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposta
+      placeholder: Como seria o uso ideal? Exemplos de comando/saída ajudam.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas
+      placeholder: Workarounds actuais, se existirem.
