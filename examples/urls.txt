@@ -1,0 +1,3 @@
+# Uma URL por linha. Linhas começando com # são ignoradas.
+# Formatos aceitos: música, vídeo, playlist/álbum (URLs antigas /bai-hat/ funcionam).
+https://www.nhaccuatui.com/song/kw18GUIa7Mxb

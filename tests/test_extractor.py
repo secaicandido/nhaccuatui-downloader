@@ -1,0 +1,112 @@
+import pytest
+
+from nhaccuatui_downloader.exceptions import (
+    ContentNotFoundError,
+    ContentUnavailableError,
+    ExtractionError,
+)
+from nhaccuatui_downloader.extractor import NctExtractor, select_stream
+from nhaccuatui_downloader.models import StreamOption
+from nhaccuatui_downloader.urls import normalize_input
+
+SONG_URL = "https://www.nhaccuatui.com/bai-hat/bai-hat-mau-FAKEKEY1234.html"
+
+
+def test_get_song_selects_main_song_not_related(router_client):
+    song = NctExtractor(router_client).get_song(normalize_input(SONG_URL))
+    assert song.key == "FAKEKEY1234"
+    assert song.title == "Bài Hát Mẫu"
+    assert song.artist == "Nghệ Sĩ Mẫu"
+    assert song.album == "Album Mẫu"
+    assert song.duration_seconds == 200
+    assert song.lyrics and song.lyrics.startswith("Lời bài hát mẫu")
+    assert song.extraction_source == "nuxt-payload"
+    urls = [s.url for s in song.streams]
+    assert any("main.mp3" in u for u in urls)
+    assert not any("related" in u for u in urls)
+
+
+def test_get_song_quality_selection(router_client):
+    song = NctExtractor(router_client).get_song(normalize_input(SONG_URL))
+    by_label = {s.quality: s for s in song.streams}
+    assert select_stream(song.streams, "best").quality == "320"
+    assert "download=true" in select_stream(song.streams, "320").url
+    assert select_stream(song.streams, "128").file_size == 4800512
+    assert by_label["320"].file_size == 12001280
+    with pytest.raises(ExtractionError):
+        select_stream(song.streams, "lossless")
+
+
+def test_select_stream_best_ignores_vip():
+    streams = [
+        StreamOption("128", "https://stream.nct.vn/a.mp3", only_vip=False),
+        StreamOption("320", "https://stream.nct.vn/b.mp3", only_vip=True),
+    ]
+    assert select_stream(streams, "best").quality == "128"
+    with pytest.raises(ContentUnavailableError):
+        select_stream([streams[1]], "best")
+
+
+def test_get_playlist_dedupes_and_preserves_order(router_client):
+    playlist = NctExtractor(router_client).get_playlist(
+        normalize_input("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
+    )
+    assert playlist.title == "Playlist Mẫu"
+    assert [s.key for s in playlist.songs] == ["KEYAAAA1111", "KEYBBBB2222"]
+    assert playlist.songs[0].artist == "Nghệ Sĩ A"
+
+
+def test_get_song_jsonld_fallback(router_client):
+    song = NctExtractor(router_client).get_song(
+        normalize_input("https://www.nhaccuatui.com/bai-hat/musica-legada-LEGACYKEY1.html")
+    )
+    assert song.title == "Música Legada"
+    assert song.streams and "legacy.mp3" in song.streams[0].url
+
+
+def test_search_returns_songs(router_client):
+    results = NctExtractor(router_client).search("bài mẫu", limit=10)
+    assert {r.key for r in results} == {"FAKEKEY1234", "RELKEY00001"}
+    assert all(r.url.startswith("https://www.nhaccuatui.com/song/") for r in results)
+
+
+def _client_returning(html: str):
+    import httpx
+    from conftest import make_client
+
+    return make_client(lambda request: httpx.Response(200, text=html))
+
+
+def test_get_song_og_audio_fallback():
+    html = (
+        "<html><head><title>Faixa OG - Cantor OG - mp3 download | lyric - NhacCuaTui</title>"
+        '<meta property="og:audio" content="https://stream.nct.vn/resa/fake/og.mp3?st=fake">'
+        "</head><body></body></html>"
+    )
+    song = NctExtractor(_client_returning(html)).get_song(
+        normalize_input("https://www.nhaccuatui.com/song/faixa-og-OGKEY12345")
+    )
+    assert song.title == "Faixa OG"
+    assert song.extraction_source == "meta:og:audio"
+    assert "og.mp3" in song.streams[0].url
+
+
+def test_get_song_regex_fallback():
+    html = (
+        "<html><head><title>Faixa Regex - Cantor R - mp3 download</title></head><body>"
+        "<script>var u='https://stream.nct.vn/resa/fake/regex.mp3?st=fake&download=true';</script>"
+        "</body></html>"
+    )
+    song = NctExtractor(_client_returning(html)).get_song(
+        normalize_input("https://www.nhaccuatui.com/song/faixa-regex-REGEXKEY123")
+    )
+    assert song.extraction_source == "regex-fallback"
+    assert "regex.mp3" in song.streams[0].url
+
+
+def test_get_song_unavailable_page():
+    html = "<html><head><title></title></head><body>Unavailable content</body></html>"
+    with pytest.raises(ContentNotFoundError):
+        NctExtractor(_client_returning(html)).get_song(
+            normalize_input("https://www.nhaccuatui.com/song/qualquer-GONEKEY123")
+        )
