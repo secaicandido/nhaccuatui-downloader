@@ -23,7 +23,7 @@ def patched_client(monkeypatch: pytest.MonkeyPatch):
 def test_help_lists_commands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in ("download", "info", "search", "playlist"):
+    for command in ("download", "info", "search", "playlist", "chart", "list"):
         assert command in result.output
 
 
@@ -61,6 +61,59 @@ def test_download_rejects_foreign_host():
     result = runner.invoke(app, ["download", "https://example.com/song/FAKEKEY1234"])
     assert result.exit_code == 1
     assert "não permitido" in result.output
+
+
+def test_list_table_copy_and_idm_txt(patched_client, tmp_path: Path):
+    playlist_url = "https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345"
+
+    table = runner.invoke(app, ["list", playlist_url])
+    assert table.exit_code == 0, table.output
+    assert "Bài Một" in table.output
+    assert "128 kbps" in table.output
+
+    copy = runner.invoke(app, ["list", playlist_url, "--format", "copy"])
+    assert copy.exit_code == 0, copy.output
+    assert "1. Bài Một - Nghệ Sĩ A" in copy.output
+    assert "a1.mp3" in copy.output
+
+    txt = runner.invoke(
+        app, ["list", playlist_url, "--format", "txt", "--output-dir", str(tmp_path)]
+    )
+    assert txt.exit_code == 0, txt.output
+    files = list(tmp_path.glob("nct-*.txt"))
+    assert len(files) == 1
+    content = files[0].read_text(encoding="utf-8")
+    assert "Álbum: Playlist Mẫu" in content
+    assert "Tasks → Import → From Text File" in content
+
+
+def test_list_chart_json_and_chart_dry_run(patched_client, tmp_path: Path):
+    chart_url = "https://www.nhaccuatui.com/chart/1-5-d352-2025"
+    listed = runner.invoke(app, ["list", chart_url, "--format", "json"])
+    assert listed.exit_code == 0, listed.output
+    data = json.loads(listed.output)
+    assert data["title"] == "Top 50 Bài Hát Thịnh Hành"
+    assert data["available"] == 2
+    assert "a1.mp3" in data["entries"][0]["url"]
+
+    dry = runner.invoke(
+        app, ["chart", chart_url, "--dry-run", "--no-progress", "-o", str(tmp_path)]
+    )
+    assert dry.exit_code == 0, dry.output
+    assert "dry-run" in dry.output
+    assert not list(tmp_path.rglob("*.mp3"))
+
+
+def test_list_invalid_format():
+    result = runner.invoke(app, ["list", SONG_URL, "--format", "yaml"])
+    assert result.exit_code == 2
+
+
+def test_info_chart(patched_client):
+    result = runner.invoke(app, ["info", "https://www.nhaccuatui.com/chart/1-5-d352-2025"])
+    assert result.exit_code == 0, result.output
+    assert "Top 50 Bài Hát Thịnh Hành" in result.output
+    assert "Bài Một" in result.output
 
 
 def test_download_dry_run(patched_client, tmp_path: Path):

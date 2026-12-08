@@ -47,6 +47,27 @@ def test_select_stream_best_ignores_vip():
         select_stream([streams[1]], "best")
 
 
+def test_get_chart_items_payload_excludes_meta_dict():
+    import httpx
+    from conftest import fixture_html, make_client
+
+    client = make_client(lambda request: httpx.Response(200, text=fixture_html("chart_items.html")))
+    chart = NctExtractor(client).get_chart(
+        normalize_input("https://www.nhaccuatui.com/chart/1-5-d352-2025")
+    )
+    assert chart.title == "Top Chart Mẫu"
+    assert [s.key for s in chart.songs] == ["KEYAAAA1111", "KEYBBBB2222"]
+
+
+def test_get_chart_resolves_refs_and_title(router_client):
+    chart = NctExtractor(router_client).get_chart(
+        normalize_input("https://www.nhaccuatui.com/chart/1-5-d352-2025")
+    )
+    assert chart.chart_id == "1-5-d352-2025"
+    assert chart.title == "Top 50 Bài Hát Thịnh Hành"
+    assert [s.key for s in chart.songs] == ["KEYAAAA1111", "KEYBBBB2222"]
+
+
 def test_get_playlist_dedupes_and_preserves_order(router_client):
     playlist = NctExtractor(router_client).get_playlist(
         normalize_input("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")

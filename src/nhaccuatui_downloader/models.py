@@ -73,6 +73,16 @@ class PlaylistInfo:
 
 
 @dataclass(slots=True)
+class ChartInfo:
+    """Ranking (chart) resolvido: título e referências às músicas."""
+
+    chart_id: str
+    title: str
+    url: str
+    songs: list[SongRef] = field(default_factory=list)
+
+
+@dataclass(slots=True)
 class SearchResult:
     key: str
     title: str

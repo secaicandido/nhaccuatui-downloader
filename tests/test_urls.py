@@ -58,3 +58,17 @@ def test_normalize_rejects_unsafe_or_foreign_urls(raw):
 def test_normalize_rejects_unsupported_page_type():
     with pytest.raises(UnsupportedURLError):
         normalize_input("https://www.nhaccuatui.com/artist/son-tung-mtp-123456")
+
+
+def test_normalize_chart_keeps_full_slug_as_key():
+    normalized = normalize_input("https://www.nhaccuatui.com/chart/1-5-d352-2025")
+    assert normalized.kind == "chart"
+    assert normalized.key == "1-5-d352-2025"
+    assert normalized.url == "https://www.nhaccuatui.com/chart/1-5-d352-2025"
+
+
+def test_normalize_legacy_me_create_playlist():
+    normalized = normalize_input("https://www.nhaccuatui.com/me/create/minha-playlist-CREATEKEY1")
+    assert normalized.kind == "playlist"
+    assert normalized.key == "CREATEKEY1"
+    assert normalized.url.startswith("https://www.nhaccuatui.com/me/create/")
