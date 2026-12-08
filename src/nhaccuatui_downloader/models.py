@@ -37,7 +37,12 @@ class StreamOption:
 
 @dataclass(slots=True)
 class Song:
-    """Metadados completos de uma música/vídeo, com streams disponíveis."""
+    """Metadados completos de uma música/vídeo, com streams disponíveis.
+
+    Campos além dos básicos do NCT (composer, ISRC, bpm, posição no álbum…)
+    são preenchidos pelo enriquecimento opcional (Deezer/iTunes/MusicBrainz/
+    LRCLIB), sempre sem sobrescrever o que o NCT já forneceu.
+    """
 
     key: str
     title: str
@@ -51,6 +56,18 @@ class Song:
     lyrics: str | None = None
     streams: list[StreamOption] = field(default_factory=list)
     extraction_source: str = ""
+    artists: list[str] = field(default_factory=list)
+    album_artist: str = ""
+    composer: str = ""
+    publisher: str = ""
+    track_number: int | None = None
+    total_tracks: int | None = None
+    disc_number: int | None = None
+    total_discs: int | None = None
+    isrc: str | None = None
+    bpm: int | None = None
+    explicit: bool | None = None
+    language: str | None = None
 
 
 @dataclass(slots=True)

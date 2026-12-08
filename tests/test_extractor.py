@@ -18,6 +18,11 @@ def test_get_song_selects_main_song_not_related(router_client):
     assert song.title == "Bài Hát Mẫu"
     assert song.artist == "Nghệ Sĩ Mẫu"
     assert song.album == "Album Mẫu"
+    assert song.artists == ["Nghệ Sĩ Mẫu", "Nghệ Sĩ Hai"]
+    assert song.album_artist == "Nghệ Sĩ Mẫu"
+    assert song.publisher == "BELIEVE MUSIC"
+    assert song.release_date == "2026-02-28"
+    assert song.cover_url == "https://image-cdn.nct.vn/song/fake_1000.jpg"
     assert song.duration_seconds == 200
     assert song.lyrics and song.lyrics.startswith("Lời bài hát mẫu")
     assert song.extraction_source == "nuxt-payload"
@@ -123,6 +128,43 @@ def test_get_song_regex_fallback():
     )
     assert song.extraction_source == "regex-fallback"
     assert "regex.mp3" in song.streams[0].url
+
+
+def test_jsonld_page_url_is_not_treated_as_stream():
+    # O campo "url" do JSON-LD é a página — nunca pode virar stream de áudio.
+    html = (
+        "<html><head><title>Sem Stream - Cantor S - mp3 download</title>"
+        '<script type="application/ld+json">'
+        '{"@type": "MusicRecording", "name": "Sem Stream",'
+        ' "url": "https://www.nhaccuatui.com/song/sem-stream-NOSTREAM1"}'
+        "</script></head><body></body></html>"
+    )
+    with pytest.raises(ExtractionError):
+        NctExtractor(_client_returning(html)).get_song(
+            normalize_input("https://www.nhaccuatui.com/song/sem-stream-NOSTREAM1")
+        )
+
+
+def test_get_song_homepage_fallback_when_detail_truncated():
+    import httpx
+    from conftest import fixture_html, make_client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/":
+            return httpx.Response(200, text=fixture_html("song.html"))
+        return httpx.Response(
+            200,
+            text=(
+                "<html><head><title>Bài Hát Mẫu - Nghệ Sĩ Mẫu - mp3 download</title></head>"
+                "<body>Unavailable content</body></html>"
+            ),
+        )
+
+    song = NctExtractor(make_client(handler)).get_song(
+        normalize_input("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    )
+    assert song.extraction_source == "homepage-payload"
+    assert any("main.mp3" in s.url for s in song.streams)
 
 
 def test_get_song_unavailable_page():

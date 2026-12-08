@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from .config import Settings
+from .enrich import EnrichmentService
 from .exceptions import (
     ContentUnavailableError,
     DownloadError,
@@ -41,7 +42,8 @@ class DownloadOptions:
     output_dir: Path
     quality: str = "best"
     overwrite: bool = False
-    embed_metadata: bool = False
+    embed_metadata: bool = True  # todos os metadados embutidos, como no spotify-downloader
+    enrich: bool = True  # completa composer/ISRC/etc. via Deezer/iTunes/MB/LRCLIB
     download_lyrics: bool = False
     output_template: str | None = None
     workers: int = 1
@@ -98,6 +100,8 @@ class Downloader:
         self._extractor = extractor
         self._client = client  # NctClient (duck-typed para testes)
         self.options = options.validate()
+        fetch_json = getattr(client, "get_json_external", None)
+        self._enricher = EnrichmentService(fetch_json) if callable(fetch_json) else None
 
     # -- API pública -------------------------------------------------------
     def download_url(
@@ -119,6 +123,7 @@ class Downloader:
         normalized: NormalizedURL,
         *,
         index: int | None = None,
+        track_total: int | None = None,
         parent_dir: Path | None = None,
     ) -> SongDownloadResult:
         try:
@@ -143,7 +148,7 @@ class Downloader:
             result.song = song
             result.stream = stream
             if result.status == "downloaded":
-                self._post_process(result.path, song)  # type: ignore[arg-type]
+                self._post_process(result.path, song, track_number=index, track_total=track_total)  # type: ignore[arg-type]
             elif result.status == "skipped":
                 self._save_lyrics(result.path, song)  # type: ignore[arg-type]
             return result
@@ -173,7 +178,9 @@ class Downloader:
         def task(item: tuple[int, SongRef]) -> SongDownloadResult:
             index, ref = item
             ref_normalized = normalize_input(ref.url)
-            return self.download_song(ref_normalized, index=index, parent_dir=parent)
+            return self.download_song(
+                ref_normalized, index=index, track_total=len(refs), parent_dir=parent
+            )
 
         items = list(enumerate(refs, start=1))
         if self.options.workers > 1 and len(items) > 1:
@@ -265,6 +272,12 @@ class Downloader:
                         part.replace(dest)
                         return
                     if response.status_code in {200, 206}:
+                        content_type = response.headers.get("content-type", "")
+                        if content_type.lower().startswith("text/html"):
+                            raise ContentUnavailableError(
+                                "O servidor retornou uma página HTML em vez do áudio "
+                                "(link expirado ou bloqueio). Rode o comando de novo."
+                            )
                         append = response.status_code == 206 and resume_from > 0
                         downloaded = resume_from if append else 0
                         length = response.headers.get("content-length")
@@ -338,18 +351,39 @@ class Downloader:
         self._progress("done", dest.stat().st_size, None, dest)
 
     # -- pós-processamento ----------------------------------------------------
-    def _post_process(self, path: Path | None, song: Song) -> None:
+    def _post_process(
+        self,
+        path: Path | None,
+        song: Song,
+        *,
+        track_number: int | None = None,
+        track_total: int | None = None,
+    ) -> None:
         if path is None:
             return
-        self._save_lyrics(path, song)
-        if self.options.embed_metadata and path.suffix.lower() == ".mp3":
+        effective = song
+        if self.options.enrich and self._enricher is not None:
+            try:
+                effective = self._enricher.enrich(song)
+            except Exception:
+                effective = song
+        self._save_lyrics(path, effective)
+        if self.options.embed_metadata:
             cover_bytes: bytes | None = None
-            if song.cover_url:
+            if effective.cover_url:
                 try:
-                    cover_bytes = self._client.get_bytes(song.cover_url)  # type: ignore[attr-defined]
+                    cover_bytes = self._client.get_bytes(effective.cover_url)  # type: ignore[attr-defined]
                 except Exception:
                     cover_bytes = None
-            embed_metadata(path, song, cover_bytes=cover_bytes)
+            embed_metadata(
+                path,
+                effective,
+                cover_bytes=cover_bytes,
+                track_number=track_number,
+                total_tracks=track_total,
+                disc_number=effective.disc_number,
+                total_discs=effective.total_discs,
+            )
 
     def _save_lyrics(self, path: Path | None, song: Song) -> None:
         if not self.options.download_lyrics or path is None or not song.lyrics:

@@ -194,6 +194,7 @@ def _run_download(
     quiet: bool,
     no_progress: bool,
     delay_seconds: float = 0.0,
+    enrich: bool = True,
 ) -> int:
     settings = _settings_with(output=output, quality=quality, workers=workers)
     failures = 0
@@ -205,6 +206,7 @@ def _run_download(
             quality=settings.quality,
             overwrite=overwrite,
             embed_metadata=embed_metadata_flag,
+            enrich=enrich,
             download_lyrics=lyrics,
             output_template=template,
             workers=workers,
@@ -263,7 +265,14 @@ def download(
         False, "--overwrite", help="Substitui arquivos existentes (e retoma .part)."
     ),
     embed_metadata_flag: bool = typer.Option(
-        False, "--embed-metadata", help="Embute título/artista/álbum/capa no MP3 (ID3)."
+        True,
+        "--embed-metadata/--no-embed-metadata",
+        help="Embute todos os metadados no arquivo (padrão: sim).",
+    ),
+    enrich: bool = typer.Option(
+        True,
+        "--enrich/--no-enrich",
+        help="Completa metadados via Deezer/iTunes/MusicBrainz/LRCLIB (padrão: sim).",
     ),
     lyrics: bool = typer.Option(
         False, "--lyrics", help="Salva a letra em arquivo .lyrics.txt ao lado do áudio."
@@ -313,6 +322,7 @@ def download(
         quiet=quiet,
         no_progress=no_progress,
         delay_seconds=delay,
+        enrich=enrich,
     )
     raise typer.Exit(code)
 
@@ -326,6 +336,12 @@ def playlist(
     ),
     overwrite: bool = typer.Option(False, "--overwrite", help="Substitui arquivos existentes."),
     lyrics: bool = typer.Option(False, "--lyrics", help="Salva as letras ao lado do áudio."),
+    embed_metadata_flag: bool = typer.Option(
+        True, "--embed-metadata/--no-embed-metadata", help="Embute metadados (padrão: sim)."
+    ),
+    enrich: bool = typer.Option(
+        True, "--enrich/--no-enrich", help="Enriquece metadados via fontes públicas (padrão: sim)."
+    ),
     workers: int = typer.Option(1, "--workers", "-j", min=1, max=16, help="Downloads paralelos."),
     dry_run: bool = typer.Option(False, "--dry-run", help="Só lista o que seria baixado."),
     quiet: bool = typer.Option(False, "--quiet", help="Silencioso (apenas erros)."),
@@ -339,7 +355,7 @@ def playlist(
         output=output,
         quality=quality,
         overwrite=overwrite,
-        embed_metadata_flag=False,
+        embed_metadata_flag=embed_metadata_flag,
         lyrics=lyrics,
         template=None,
         workers=workers,
@@ -347,6 +363,7 @@ def playlist(
         quiet=quiet,
         no_progress=no_progress,
         delay_seconds=delay,
+        enrich=enrich,
     )
     raise typer.Exit(code)
 
@@ -360,6 +377,12 @@ def chart(
     ),
     overwrite: bool = typer.Option(False, "--overwrite", help="Substitui arquivos existentes."),
     lyrics: bool = typer.Option(False, "--lyrics", help="Salva as letras ao lado do áudio."),
+    embed_metadata_flag: bool = typer.Option(
+        True, "--embed-metadata/--no-embed-metadata", help="Embute metadados (padrão: sim)."
+    ),
+    enrich: bool = typer.Option(
+        True, "--enrich/--no-enrich", help="Enriquece metadados via fontes públicas (padrão: sim)."
+    ),
     workers: int = typer.Option(1, "--workers", "-j", min=1, max=16, help="Downloads paralelos."),
     delay: float = typer.Option(
         1.0,
@@ -376,7 +399,7 @@ def chart(
         output=output,
         quality=quality,
         overwrite=overwrite,
-        embed_metadata_flag=False,
+        embed_metadata_flag=embed_metadata_flag,
         lyrics=lyrics,
         template=None,
         workers=workers,
@@ -384,6 +407,7 @@ def chart(
         quiet=quiet,
         no_progress=no_progress,
         delay_seconds=delay,
+        enrich=enrich,
     )
     raise typer.Exit(code)
 

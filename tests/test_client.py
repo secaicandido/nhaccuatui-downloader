@@ -48,3 +48,24 @@ def test_page_and_media_host_allowlist():
 def test_get_bytes_returns_content():
     client = make_client(lambda req: httpx.Response(200, content=b"fake-jpeg"))
     assert client.get_bytes("https://image-cdn.nct.vn/song/fake.jpg") == b"fake-jpeg"
+
+
+def test_get_json_external_allowlist_and_no_cookie_leak():
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update({k.lower(): v for k, v in request.headers.items()})
+        return httpx.Response(200, json={"ok": True})
+
+    client = make_client(handler, cookie="sessao-secreta-nct")
+    with pytest.raises(InvalidURLError):
+        client.get_json_external("https://example.com/api?x=1")
+    data = client.get_json_external("https://api.deezer.com/search?q=test")
+    assert data == {"ok": True}
+    assert "cookie" not in seen
+
+
+def test_get_bytes_cover_cdn_hosts():
+    client = make_client(lambda req: httpx.Response(200, content=b"cover-bytes"))
+    assert client.get_bytes("https://e-cdns-images.dzcdn.net/c.jpg") == b"cover-bytes"
+    assert client.get_bytes("https://is1-ssl.mzstatic.com/c.jpg") == b"cover-bytes"

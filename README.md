@@ -29,6 +29,14 @@ nhaccuatui-downloader chart "https://www.nhaccuatui.com/chart/1-5-d352-2025" -o 
 
 > Nota de chart: a página SSR traz as primeiras posições do ranking; faixas VIP/indisponíveis são reportadas como falhas/`skipped` sem interromper o restante — o mesmo comportamento (≈85–90%) descrito na referência.
 
+## 🏷️ Metadados completos (como no spotify-downloader)
+
+Todo download já sai com **todos os metadados embutidos** no arquivo (desligue com `--no-embed-metadata`):
+
+- **MP3:** título, artistas, artista do álbum, álbum, data de lançamento, nº da faixa/total e disco (posição na playlist/album/chart), gênero, compositor, editora, ISRC, BPM, idioma, letra (USLT), capa em alta (1000px), URL da fonte e chave NCT — via ID3v2.3;
+- **FLAC (lossless)/Ogg:** comentários Vorbis equivalentes (+ capa embutida); **M4A/MP4:** tags MP4 equivalentes;
+- **Enriquecimento automático** (`--no-enrich` desliga): campos que o NCT não expõe (compositor, ISRC, BPM, explicit, posição no álbum, letra reserva) são completados via Deezer/iTunes/MusicBrainz/LRCLIB — sem sobrescrever o que o NCT já forneceu, com match conservador por título/artista/duração e sem enviar seu cookie do NCT a essas fontes.
+
 ## ✨ Recursos
 
 - 🎧 **Música e vídeo** por URL antiga (`/bai-hat/...html`, `/video/...`) ou nova (`/song/...`, aceita até a chave solta, ex.: `kw18GUIa7Mxb`);
@@ -100,7 +108,8 @@ nhaccuatui-downloader search "để dành cho em" --limit 5
 | `-o, --output` | `~/Music/NhacCuaTui` | Pasta de saída |
 | `-q, --quality` | `best` | `best`, `128`, `320`, `lossless` |
 | `--overwrite` | off | Substitui existentes (sem isso, pula o que já existe) |
-| `--embed-metadata` | off | Grava ID3 (título/artista/álbum/capa) no MP3 |
+| `--embed-metadata` / `--no-embed-metadata` | **on** | Embute todos os metadados no arquivo (ID3/Vorbis/MP4) |
+| `--enrich` / `--no-enrich` | **on** | Completa metadados via Deezer/iTunes/MusicBrainz/LRCLIB |
 | `--lyrics` | off | Salva a letra em `<nome>.lyrics.txt` |
 | `-t, --template` | conforme o tipo | `{artist} {title} {album} {key} {index:02d}` |
 | `-j, --workers` | `1` | Downloads paralelos em playlists (seja gentil: 1–3) |

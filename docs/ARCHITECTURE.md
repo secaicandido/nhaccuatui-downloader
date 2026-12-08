@@ -25,7 +25,8 @@ usuário ──▶ cli.py (Typer/Rich)
 | `extractor.py` | Escolher o objeto da música **pela chave**, montar `Song.streams`, playlists, busca; fallbacks HTML | Baixar arquivos |
 | `client.py` | HTTP com timeout/retry, tradução de status para exceções, cookie opcional do usuário | Decidir qualidade |
 | `downloader.py` | Orquestrar extração → seleção → destino seguro → transferência → pós-processamento | Parsear HTML |
-| `metadata.py` | ID3 em MP3 (best-effort, nunca quebra o download) | Tocar em outros formatos |
+| `metadata.py` | Embed completo: ID3v2.3 (MP3), Vorbis (FLAC/Ogg), tags MP4 (M4A) — best-effort | Buscar metadados |
+| `enrich.py` | Fill-only-missing via Deezer/iTunes/MusicBrainz/LRCLIB (match conservador + cache) | Sobrescrever dados do NCT |
 | `export.py` | Resolver lista (música/playlist/chart) → links por qualidade com fallback; formatar copiar/TXT-IDM/JSON | Baixar arquivos ou usar backend de terceiros |
 | `cli.py` | UX: comandos, tabelas, progresso, JSON, códigos de saída | Regra de negócio |
 | `utils.py` | Sanitização de nomes, templates de saída, extensão, durações | Rede/IO |

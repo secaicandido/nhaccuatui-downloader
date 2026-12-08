@@ -22,6 +22,7 @@ from .downloader import (
     SongDownloadResult,
     download_url,
 )
+from .enrich import EnrichmentService
 from .exceptions import (
     ContentNotFoundError,
     ContentUnavailableError,
@@ -44,7 +45,7 @@ from .extractor import NctExtractor, select_stream
 from .models import ChartInfo, PlaylistInfo, SearchResult, Song, SongRef, StreamOption
 from .urls import normalize_input
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -59,6 +60,7 @@ __all__ = [
     "download_url",
     "normalize_input",
     "select_stream",
+    "EnrichmentService",
     "resolve_listing",
     "format_copy_text",
     "format_idm_text",

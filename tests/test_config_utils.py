@@ -77,6 +77,148 @@ def test_render_output_template_rejects_escapes(template):
         render_output_template(template, {"title": "X"})
 
 
+def _minimal_mp3_bytes() -> bytes:
+    # Quadro MPEG1 Layer III válido (128 kbps, 44.1 kHz): header + padding.
+    frame = b"\xff\xfb\x90\x00" + b"\x00" * 413
+    return frame * 10
+
+
+def test_embed_metadata_mp3_full_tags(tmp_path):
+    from mutagen.id3 import ID3
+
+    from nhaccuatui_downloader.metadata import embed_metadata
+    from nhaccuatui_downloader.models import Song
+
+    path = tmp_path / "musica.mp3"
+    path.write_bytes(_minimal_mp3_bytes())
+    song = Song(
+        key="FAKEKEY1234",
+        title="Bài Hát Mẫu",
+        artist="Nghệ Sĩ Mẫu, Nghệ Sĩ Hai",
+        artists=["Nghệ Sĩ Mẫu", "Nghệ Sĩ Hai"],
+        album="Album Mẫu",
+        album_artist="Nghệ Sĩ Mẫu",
+        genre="Nhạc Trẻ",
+        release_date="2026-02-28",
+        composer="Compositor Teste",
+        publisher="BELIEVE MUSIC",
+        lyrics="Lời bài hát mẫu",
+        page_url="https://www.nhaccuatui.com/song/FAKEKEY1234",
+        isrc="VNTEST123456",
+        bpm=120,
+        explicit=False,
+    )
+    ok = embed_metadata(
+        path,
+        song,
+        cover_bytes=b"\xff\xd8\xff\xe0fakejpeg",
+        track_number=3,
+        total_tracks=10,
+    )
+    assert ok is True
+    tags = ID3(str(path))
+
+    def text(frame_id: str) -> str:
+        frame = tags.get(frame_id)
+        return str(frame.text[0]) if frame is not None and getattr(frame, "text", None) else ""
+
+    assert text("TIT2") == "Bài Hát Mẫu"
+    # ID3v2.3 serializa múltiplos valores separados por "/"
+    assert text("TPE1").replace("/", ", ") == "Nghệ Sĩ Mẫu, Nghệ Sĩ Hai"
+    assert text("TPE2") == "Nghệ Sĩ Mẫu"
+    assert text("TALB") == "Album Mẫu"
+    assert text("TCON") == "Nhạc Trẻ"
+    assert text("TDRC") == "2026-02-28"
+    assert text("TRCK") == "3/10"
+    assert text("TCOM") == "Compositor Teste"
+    assert text("TPUB") == "BELIEVE MUSIC"
+    assert text("TSRC") == "VNTEST123456"
+    assert text("TBPM") == "120"
+    assert any(k.startswith("USLT") for k in tags)
+    assert "Lời bài hát mẫu" in str(next(tags[k] for k in tags if k.startswith("USLT")).text)
+    assert any(k.startswith("APIC") for k in tags)
+    assert tags["WOAS"].url == "https://www.nhaccuatui.com/song/FAKEKEY1234"
+    assert str(tags.get("TXXX:NCT_KEY").text[0]) == "FAKEKEY1234"  # type: ignore[union-attr]
+
+
+def test_embed_metadata_flac_and_m4a(tmp_path):
+    import math
+    import shutil
+    import subprocess
+    import wave
+
+    if shutil.which("ffmpeg") is None:
+        pytest.skip("ffmpeg indisponível para gerar fixture FLAC/M4A")
+
+    from mutagen._file import File as MutagenFile
+
+    from nhaccuatui_downloader.metadata import embed_metadata
+    from nhaccuatui_downloader.models import Song
+
+    wav_path = tmp_path / "tone.wav"
+    with wave.open(str(wav_path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(44100)
+        frames = b"".join(
+            int(8000 * math.sin(2 * math.pi * 440 * i / 44100)).to_bytes(2, "little", signed=True)
+            for i in range(4410)
+        )
+        wav.writeframes(frames)
+
+    song = Song(
+        key="FLACKEY1234",
+        title="Faixa FLAC",
+        artist="Artista FLAC",
+        artists=["Artista FLAC"],
+        album="Álbum FLAC",
+        genre="Pop",
+        release_date="2024-05-01",
+        composer="Compositor FLAC",
+        lyrics="Letra FLAC",
+        page_url="https://www.nhaccuatui.com/song/FLACKEY1234",
+    )
+    cover = b"\x89PNG\r\n\x1a\n" + b"fakepng"
+
+    flac_path = tmp_path / "faixa.flac"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(wav_path), str(flac_path)],
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    assert (
+        embed_metadata(flac_path, song, cover_bytes=cover, track_number=2, total_tracks=8) is True
+    )
+    flac_tags = MutagenFile(str(flac_path))
+    assert flac_tags["title"] == ["Faixa FLAC"]
+    assert flac_tags["album"] == ["Álbum FLAC"]
+    assert flac_tags["tracknumber"] == ["2"]
+    assert flac_tags["lyrics"] == ["Letra FLAC"]
+    assert flac_tags.pictures and flac_tags.pictures[0].mime == "image/png"
+    # Reembutir substitui a capa em vez de acumular uma segunda imagem.
+    assert (
+        embed_metadata(flac_path, song, cover_bytes=b"\x89PNG\r\n\x1a\nother")
+        is True
+    )
+    assert len(MutagenFile(str(flac_path)).pictures) == 1
+
+    m4a_path = tmp_path / "faixa.m4a"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(wav_path), "-c:a", "aac", str(m4a_path)],
+        capture_output=True,
+        check=True,
+        timeout=60,
+    )
+    assert embed_metadata(m4a_path, song, cover_bytes=cover, track_number=2, total_tracks=8) is True
+    mp4_tags = MutagenFile(str(m4a_path))
+    assert mp4_tags["\xa9nam"] == ["Faixa FLAC"]
+    assert mp4_tags["\xa9alb"] == ["Álbum FLAC"]
+    assert mp4_tags["trkn"] == [(2, 8)]
+    assert mp4_tags["\xa9lyr"] == ["Letra FLAC"]
+    assert mp4_tags["covr"]
+
+
 def test_embed_metadata_never_raises(tmp_path):
     from nhaccuatui_downloader.metadata import embed_metadata
     from nhaccuatui_downloader.models import Song
