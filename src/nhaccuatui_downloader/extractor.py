@@ -168,11 +168,13 @@ def _album_artist(data: dict[str, Any], artists: list[str]) -> str:
             return name
         album_artists = album.get("artist")
         if isinstance(album_artists, list):
-            for item in album_artists:
-                if isinstance(item, dict):
-                    name = _str_or_none(item.get("name"))
-                    if name:
-                        return name
+            names = [
+                str(item["name"]).strip()
+                for item in album_artists
+                if isinstance(item, dict) and _str_or_none(item.get("name"))
+            ]
+            if names:
+                return ", ".join(names)
     return ""
 
 
@@ -225,6 +227,19 @@ def _cover_url(data: dict[str, Any]) -> str | None:
             return image.replace("_300.", "_1000.", 1)
         return image
     return _str_or_none(data.get("bgImage"))
+
+
+def _collection_artist(data: dict[str, Any]) -> str:
+    """Artista(s) declarados de uma coleção (álbum/playlist)."""
+    direct = _str_or_none(data.get("artistName"))
+    if direct:
+        return direct
+    name = _artist_name(data)
+    if name:
+        return name
+    description = str(data.get("description") or "")
+    match = re.match(r"\s*Artist:\s*([^<]+)", description, re.IGNORECASE)
+    return re.sub(r"\s+", " ", match.group(1)).strip() if match else ""
 
 
 def _album_name(data: dict[str, Any]) -> str | None:
@@ -443,7 +458,7 @@ class NctExtractor:
 
     def _graph_collection(
         self, normalized: NormalizedURL
-    ) -> tuple[str | None, list[SongRef]] | None:
+    ) -> tuple[str | None, str, list[SongRef]] | None:
         """Fallback Graph API para playlist/album/chart (mesmos endpoints
         que o site usa: /api/v1/playlist/detail/{key} e /charts/{key})."""
         getter = self._graph_getter()
@@ -489,7 +504,7 @@ class NctExtractor:
             title = _str_or_none(data.get("titleDetail") or data.get("title") or data.get("name"))
         else:
             title = _str_or_none(data.get("name") or data.get("title"))
-        return title, refs
+        return title, _collection_artist(data), refs
 
     def _graph_song(self, key: str) -> Song | None:
         """GET /api/v1/song/detail/{key} — dict completo com streams."""
@@ -564,6 +579,7 @@ class NctExtractor:
         refs: list[SongRef] = []
         seen: set[str] = set()
         title: str | None = None
+        collection_artist = ""
 
         if payload is not None:
             for node in iter_nodes(payload):
@@ -583,6 +599,7 @@ class NctExtractor:
                         playlist_title = _str_or_none(node.get("name") or node.get("title"))
                     if playlist_title:
                         title = playlist_title
+                        collection_artist = collection_artist or _collection_artist(node)
                     for entry in entries:
                         if _is_song_dict(entry):
                             self._append_ref(
@@ -635,8 +652,9 @@ class NctExtractor:
         if not refs:
             graph = self._graph_collection(normalized)
             if graph is not None:
-                graph_title, refs = graph
+                graph_title, graph_artist, refs = graph
                 title = title or graph_title
+                collection_artist = collection_artist or graph_artist
 
         if title is None:
             og_title = self._meta_content(soup, "og:title")
@@ -655,6 +673,7 @@ class NctExtractor:
             title=title or f"playlist-{normalized.key}",
             url=normalized.url,
             songs=refs,
+            artist=collection_artist,
         )
 
     # -- busca -------------------------------------------------------------

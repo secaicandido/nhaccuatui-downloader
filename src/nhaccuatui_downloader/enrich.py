@@ -12,6 +12,7 @@ nunca quebra por causa do enriquecimento — desative com ``--no-enrich``.
 from __future__ import annotations
 
 import re
+import threading
 import time
 import unicodedata
 from collections.abc import Callable
@@ -57,6 +58,10 @@ def _lang3(value: Any) -> str | None:
 def normalize_text(value: Any) -> str:
     text = unicodedata.normalize("NFKD", str(value or ""))
     text = text.encode("ascii", "ignore").decode("ascii").lower()
+    # Qualificadores não distinguem a gravação: "(From Furious 7)",
+    # "[Official Video]", "feat. X" — fora antes de comparar títulos.
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", text)
+    text = re.sub(r"\b(feat|featuring|ft)\b.*$", " ", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)
     return re.sub(r"\s+", " ", text).strip()
 
@@ -103,6 +108,30 @@ def _text(value: Any) -> str:
     return str(value).strip() if value is not None and str(value).strip() else ""
 
 
+def _normalize_copyright(value: str) -> str:
+    """Normaliza linhas ©/℗ (como no companion): prefixo com espaço e sem
+    duplicar o mesmo texto com os dois símbolos."""
+    normalized: list[str] = []
+    seen_payloads: dict[str, int] = {}
+    for raw_line in str(value or "").splitlines():
+        text = raw_line.strip()
+        if not text:
+            continue
+        match = re.match(r"^\(([CPcp])\)\s*", text)
+        if match:
+            symbol = "℗" if match.group(1).upper() == "P" else "©"
+            text = f"{symbol} {text[match.end() :].lstrip()}"
+        payload = text[1:].strip() if text[:1] in ("©", "℗") else text
+        if payload in seen_payloads:
+            idx = seen_payloads[payload]
+            if text.startswith("℗") and normalized[idx].startswith("©"):
+                normalized[idx] = text
+            continue
+        seen_payloads[payload] = len(normalized)
+        normalized.append(text)
+    return "\n".join(normalized)
+
+
 def _strip_synced_lyrics(text: str) -> str:
     lines: list[str] = []
     for line in str(text or "").splitlines():
@@ -121,6 +150,8 @@ class EnrichmentService:
     def __init__(self, fetch_json: FetchJson) -> None:
         self._fetch = fetch_json
         self._cache: dict[tuple[Any, ...], Any] = {}
+        self._mb_lock = threading.Lock()
+        self._mb_last_request = 0.0
 
     # -- entrada principal --------------------------------------------------
     def enrich(self, song: Song) -> Song:
@@ -136,6 +167,26 @@ class EnrichmentService:
             itunes = self._safe(self._itunes, enriched)
 
         self._fill_from(enriched, deezer, itunes)
+
+        if not enriched.copyright:
+            album_candidate = enriched.album or str(
+                itunes.get("album") or deezer.get("album") or ""
+            )
+            if album_candidate:
+                try:
+                    album_copyright = self._itunes_album_copyright(
+                        album_candidate,
+                        enriched.album_artist or primary_artist(enriched),
+                    )
+                except Exception:
+                    album_copyright = ""
+                if album_copyright:
+                    enriched.copyright = album_copyright
+        if not enriched.copyright and enriched.label and enriched.release_date:
+            # ℗ sintetizado só com label+ano confirmados (álbum confiante).
+            enriched.copyright = f"℗ {enriched.release_date[:4]} {enriched.label}"
+        if enriched.copyright:
+            enriched.copyright = _normalize_copyright(enriched.copyright)
 
         if not enriched.composer:
             enriched.composer = self._safe(self._musicbrainz_composers, enriched) or ""
@@ -184,13 +235,17 @@ class EnrichmentService:
             and bool(original_album)
             and similarity(original_album, itunes_album) >= 0.8
         )
-        # Artista-do-álbum só de um álbum confiante — nunca derivar dos
-        # artistas participantes (feat./coletâneas têm álbum-artista próprio).
+        # Artista-do-álbum: primeiro do álbum confirmado; senão o artista
+        # principal do lançamento identificado pelo match estrito da faixa
+        # (iTunes artistName / Deezer em single) — nunca derivado dos
+        # participantes da faixa no NCT.
         if not song.album_artist:
             if deezer_album_ok and deezer.get("album_artist"):
                 song.album_artist = str(deezer["album_artist"])
-            elif itunes_album_ok and itunes.get("album_artist"):
+            elif itunes_album_ok and itunes.get("album_artist") or itunes.get("album_artist"):
                 song.album_artist = str(itunes["album_artist"])
+            elif deezer.get("is_single") and deezer.get("primary_artist"):
+                song.album_artist = str(deezer["primary_artist"])
 
         genre = pick(deezer.get("genre"), itunes.get("genre"))
         if not song.genre and genre:
@@ -224,18 +279,16 @@ class EnrichmentService:
             song.track_number = _as_int(deezer.get("track_number"))
         if song.total_tracks is None and deezer_album_ok and deezer.get("total_tracks") is not None:
             song.total_tracks = _as_int(deezer.get("total_tracks"))
-        if song.disc_number is None and deezer_album_ok and deezer.get("disc_number") is not None:
-            song.disc_number = _as_int(deezer.get("disc_number"))
-        if song.total_discs is None and deezer_album_ok and deezer.get("total_discs") is not None:
-            song.total_discs = _as_int(deezer.get("total_discs"))
+        # Disco é dado da faixa no lançamento identificado (match estrito já
+        # feito): entra mesmo sem álbum confirmado no NCT.
+        if song.disc_number is None:
+            song.disc_number = _as_int(pick(deezer.get("disc_number"), itunes.get("disc_number")))
+        if song.total_discs is None:
+            song.total_discs = _as_int(pick(deezer.get("total_discs"), itunes.get("total_discs")))
         if song.track_number is None and itunes_album_ok:
             song.track_number = _as_int(itunes.get("track_number"))
         if song.total_tracks is None and itunes_album_ok:
             song.total_tracks = _as_int(itunes.get("total_tracks"))
-        if song.disc_number is None and itunes_album_ok:
-            song.disc_number = _as_int(itunes.get("disc_number"))
-        if song.total_discs is None and itunes_album_ok:
-            song.total_discs = _as_int(itunes.get("total_discs"))
         if not song.isrc:
             song.isrc = _text(pick(deezer.get("isrc"), itunes.get("isrc"))) or None
         if song.bpm is None:
@@ -333,6 +386,8 @@ class EnrichmentService:
             "bpm": bpm if bpm and bpm > 0 else None,
             "explicit": details.get("explicit_lyrics"),
             "composer": ", ".join(dict.fromkeys(str(c) for c in composers if c)),
+            "primary_artist": (details.get("artist") or {}).get("name") or "",
+            "is_single": bool(album_data) and _as_int(album_data.get("nb_tracks")) == 1,
         }
         self._cache[key] = result
         return dict(result)
@@ -401,7 +456,39 @@ class EnrichmentService:
             or best.get("collectionExplicitness") == "explicit",
             "composer": best.get("composerName") or "",
             "copyright": copyright_text,
+            "is_single": best.get("trackCount") == 1
+            or "single" in str(best.get("collectionName") or "").lower(),
         }
+
+    def _itunes_album_copyright(self, album: str, artist: str) -> str:
+        """Linha ℗/© do álbum via pesquisa iTunes entity=album (como no companion)."""
+        album = str(album or "").strip()
+        if not album:
+            return ""
+        key = ("copyright", normalize_text(album), normalize_text(artist))
+        if key in self._cache:
+            return str(self._cache[key])
+        term = " ".join(p for p in (str(artist or "").strip(), album) if p).strip()
+        data = self._fetch(
+            "https://itunes.apple.com/search?"
+            + urlencode({"term": term, "entity": "album", "limit": 10, "country": "US"})
+        )
+        best: dict[str, Any] | None = None
+        best_score = 0.0
+        for item in (data or {}).get("results") or [] if isinstance(data, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            name_score = similarity(album, item.get("collectionName"))
+            if name_score < 0.6:
+                continue
+            score = 3.0 * name_score
+            if artist:
+                score += 1.5 * similarity(artist, item.get("artistName"))
+            if score > best_score:
+                best_score, best = score, item
+        copyright_text = _normalize_copyright(str(best.get("copyright") or "")) if best else ""
+        self._cache[key] = copyright_text
+        return copyright_text
 
     def _score_track(
         self, song: Song, title: Any, artist: Any, album: Any, duration_s: Any
@@ -453,18 +540,22 @@ class EnrichmentService:
         headers = {"User-Agent": ENRICH_USER_AGENT}
 
         def mb_fetch(url: str) -> Any:
-            # O MusicBrainz devolve 503 transitórios com frequência (o
-            # companion comenta o mesmo): repetir só nesses casos (503/429),
-            # com pausa crescente — outros erros falham de imediato.
+            # Rate-limit 1 req/s do MusicBrainz (como o companion) + retry
+            # só em 503/429 transitórios, com pausa crescente.
             last_exc: Exception | None = None
             for attempt in range(3):
-                try:
-                    return self._fetch(url, headers=headers)
-                except Exception as exc:
-                    last_exc = exc
-                    if attempt == 2 or not any(code in str(exc) for code in ("503", "429")):
-                        raise
-                    time.sleep(1.2 * (attempt + 1))
+                with self._mb_lock:
+                    wait = 1.1 - (time.time() - self._mb_last_request)
+                    if wait > 0:
+                        time.sleep(wait)
+                    self._mb_last_request = time.time()
+                    try:
+                        return self._fetch(url, headers=headers)
+                    except Exception as exc:
+                        last_exc = exc
+                if attempt == 2 or not any(code in str(last_exc) for code in ("503", "429")):
+                    raise last_exc  # type: ignore[misc]
+                time.sleep(1.2 * (attempt + 1))
             raise last_exc  # type: ignore[misc]  # pragma: no cover
 
         clean = lambda value: str(value).replace('"', " ")  # noqa: E731

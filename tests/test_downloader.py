@@ -277,7 +277,9 @@ def test_playlist_album_hint_fills_talb(tmp_path: Path):
         return httpx.Response(200, content=mp3, headers={"Content-Length": str(len(mp3))})
 
     refs = [SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111")]
-    playlist = PlaylistInfo(key="PLAYKEY12345", title="Museu", url="x", songs=refs)
+    playlist = PlaylistInfo(
+        key="PLAYKEY12345", title="Museu", url="x", songs=refs, artist="Trono Oficial, Sizy"
+    )
     song = make_song("KEYAAAA1111", "Poética Métrica")
     song.album = None
     client = make_client(handler)
@@ -286,11 +288,13 @@ def test_playlist_album_hint_fills_talb(tmp_path: Path):
         client,
         DownloadOptions(output_dir=tmp_path, retries=0, enrich=False),
     )
-    result = dl.download_url("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
+    result = dl.download_url("https://www.nhaccuatui.com/album/museu-PLAYKEY12345.html")
     assert result.succeeded == 1
     tags = ID3(str(result.results[0].path))
     assert str(tags["TALB"].text[0]) == "Museu"
     assert str(tags["TRCK"].text[0]) == "1/1"
+    assert "Trono Oficial" in str(tags["TPE2"].text[0])
+    assert str(tags["TPOS"].text[0]) == "1/1"
 
 
 def test_download_saves_lyrics_sidecar(tmp_path: Path):

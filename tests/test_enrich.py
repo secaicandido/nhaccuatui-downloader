@@ -91,11 +91,12 @@ def test_enrich_fills_missing_from_deezer_without_overwriting():
     assert enriched.release_date == "2026-02-28"
     # ...mas álbum/posição/label/capa de um lançamento NÃO confirmado pelo
     # NCT ficam ausentes (nunca de uma compilação à escolha da fonte).
+    # O disco entra (dado da faixa no match estrito, não do álbum).
     assert enriched.album is None
     assert enriched.track_number is None
     assert enriched.total_tracks is None
-    assert enriched.disc_number is None
-    assert enriched.total_discs is None
+    assert enriched.disc_number == 1
+    assert enriched.total_discs == 1
     assert enriched.publisher == ""
     assert enriched.label == ""
     assert enriched.cover_url is None
@@ -281,9 +282,10 @@ def test_enrich_album_artist_not_derived_from_participants():
     enriched = EnrichmentService(fetch).enrich(base_song(album_artist=""))
     # Álbum da fonte != álbum conhecido ("Album Mẫu"): nem artista-do-álbum
     # nem posição na faixa são importados de um lançamento diferente.
+    # (O disco da faixa no match estrito pode entrar — aqui vale 2.)
     assert enriched.album_artist == ""
     assert enriched.track_number is None
-    assert enriched.disc_number is None
+    assert enriched.disc_number == 2
 
 
 def test_enrich_lrclib_get_404_falls_back_to_search():
@@ -335,6 +337,103 @@ def test_enrich_musicbrainz_retries_on_transient_503(monkeypatch):
     enriched = EnrichmentService(fetch).enrich(base_song(composer=""))
     assert enriched.composer == "Compositor MB"
     assert attempts["search"] == 3
+
+
+def test_enrich_single_release_fills_album_artist_and_disc():
+    # Faixa sem álbum no NCT (ex.: single avulso): o match estrito do iTunes
+    # ao lançamento identifica artista-do-álbum e disco, sem preencher
+    # album/faixa (que seriam do lançamento...)
+    def fetch(url: str, headers=None):
+        if "api.deezer.com" in url:
+            return {"data": []}
+        if "itunes.apple.com/search" in url and "entity=album" not in url:
+            return {
+                "results": [
+                    {
+                        "trackName": "See You Again (feat. Charlie Puth)",
+                        "artistName": "Wiz Khalifa",
+                        "collectionName": "Furious 7 (Original Motion Picture Soundtrack)",
+                        "collectionId": 966411595,
+                        "trackTimeMillis": 229526,
+                        "discNumber": 1,
+                        "discCount": 1,
+                        "trackNumber": 7,
+                        "trackCount": 16,
+                        "releaseDate": "2015-01-26T12:00:00Z",
+                        "trackExplicitness": "explicit",
+                    }
+                ]
+            }
+        if "itunes.apple.com/lookup" in url:
+            return {
+                "results": [
+                    {
+                        "wrapperType": "collection",
+                        "collectionCopyright": "℗ 2015 Atlantic Recording Corporation",
+                    }
+                ]
+            }
+        if "itunes.apple.com/search" in url:  # entity=album (copyright)
+            return {
+                "results": [
+                    {
+                        "collectionName": "Furious 7 (Original Motion Picture Soundtrack)",
+                        "artistName": "Various Artists",
+                        "copyright": "℗ 2015 Atlantic Recording Corporation for the United States",
+                    }
+                ]
+            }
+        return {}
+
+    song = Song(
+        key="AZKEY123456",
+        title="See You Again",
+        artist="Wiz Khalifa, Charlie Puth",
+        artists=["Wiz Khalifa", "Charlie Puth"],
+        duration_seconds=230,
+        release_date="2016-01-28",
+    )
+    enriched = EnrichmentService(fetch).enrich(song)
+    assert enriched.album_artist == "Wiz Khalifa"
+    assert enriched.disc_number == 1
+    assert enriched.total_discs == 1
+    assert enriched.copyright.startswith("℗ 2015 Atlantic")
+    assert enriched.release_date == "2015-01-26"  # iTunes manda
+    assert enriched.original_date == "2016-01-28"  # data NCT preservada
+    assert enriched.album is None  # lançamento não confirmado: não importa
+    assert enriched.track_number is None
+    assert enriched.explicit is True
+
+
+def test_enrich_copyright_synthesized_from_confirmed_label():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com/search" in url:
+            return {
+                "data": [
+                    {
+                        "id": 111,
+                        "title": "Bài Hát Mẫu",
+                        "duration": 200,
+                        "artist": {"name": "Nghệ Sĩ Mẫu"},
+                        "album": {"id": 222, "title": "Album Mẫu"},
+                    }
+                ]
+            }
+        if "api.deezer.com/track/111" in url:
+            return {
+                "id": 111,
+                "release_date": "2026-02-28",
+                "album": {"id": 222, "title": "Album Mẫu"},
+            }
+        if "api.deezer.com/album/222" in url:
+            return {"id": 222, "title": "Album Mẫu", "label": "DZ Label", "nb_tracks": 9}
+        if "itunes.apple.com" in url:
+            return {"results": []}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song())  # álbum NCT casa c/ Deezer
+    assert enriched.label == "DZ Label"
+    assert enriched.copyright == "℗ 2026 DZ Label"
 
 
 def test_enrich_itunes_fallback_artwork_upgrade():

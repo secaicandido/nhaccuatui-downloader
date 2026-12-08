@@ -90,6 +90,7 @@ class PlaylistInfo:
     title: str
     url: str
     songs: list[SongRef] = field(default_factory=list)
+    artist: str = ""  # artista(s) da coleção (álbum), quando declarado
 
 
 @dataclass(slots=True)

@@ -126,6 +126,8 @@ class Downloader:
         track_total: int | None = None,
         parent_dir: Path | None = None,
         album_hint: str | None = None,
+        album_artist_hint: str = "",
+        disc_hint: tuple[int, int] | None = None,
     ) -> SongDownloadResult:
         try:
             song, stream = self.resolve_song(normalized)
@@ -155,6 +157,8 @@ class Downloader:
                     track_number=index,
                     track_total=track_total,
                     album_hint=album_hint,
+                    album_artist_hint=album_artist_hint,
+                    disc_hint=disc_hint,
                 )  # type: ignore[arg-type]
             elif result.status == "skipped":
                 self._save_lyrics(result.path, song)  # type: ignore[arg-type]
@@ -167,9 +171,17 @@ class Downloader:
     def download_playlist(self, normalized: NormalizedURL) -> PlaylistDownloadResult:
         playlist = self._extractor.get_playlist(normalized)
         parent = self._collection_dir(playlist.title or playlist.key)
-        # O título da coleção é o álbum destas faixas (contexto autoritativo
-        # para TALB quando a faixa não declara álbum).
-        results = self._download_refs(playlist.songs, parent, album_hint=playlist.title)
+        # Hints de coleção só para ÁLBUMS (urls /album/): TALB = título do
+        # álbum, album-artist = artista declarado do álbum, disco 1/1.
+        # Em playlists, cada faixa mantém o seu álbum/artista próprios.
+        is_album = normalized.source_segment == "album"
+        results = self._download_refs(
+            playlist.songs,
+            parent,
+            album_hint=playlist.title if is_album else None,
+            album_artist_hint=playlist.artist if is_album else "",
+            disc_hint=(1, 1) if is_album else None,
+        )
         return PlaylistDownloadResult(playlist=playlist, results=results)
 
     def download_chart(self, normalized: NormalizedURL) -> ChartDownloadResult:
@@ -184,7 +196,12 @@ class Downloader:
         return self.options.output_dir
 
     def _download_refs(
-        self, refs: list[SongRef], parent: Path, album_hint: str | None = None
+        self,
+        refs: list[SongRef],
+        parent: Path,
+        album_hint: str | None = None,
+        album_artist_hint: str = "",
+        disc_hint: tuple[int, int] | None = None,
     ) -> list[SongDownloadResult]:
         def task(item: tuple[int, SongRef]) -> SongDownloadResult:
             index, ref = item
@@ -195,6 +212,8 @@ class Downloader:
                 track_total=len(refs),
                 parent_dir=parent,
                 album_hint=album_hint,
+                album_artist_hint=album_artist_hint,
+                disc_hint=disc_hint,
             )
 
         items = list(enumerate(refs, start=1))
@@ -383,6 +402,8 @@ class Downloader:
         track_number: int | None = None,
         track_total: int | None = None,
         album_hint: str | None = None,
+        album_artist_hint: str = "",
+        disc_hint: tuple[int, int] | None = None,
     ) -> None:
         if path is None:
             return
@@ -396,6 +417,14 @@ class Downloader:
             from dataclasses import replace as _replace
 
             effective = _replace(effective, album=album_hint)
+        if album_artist_hint and not effective.album_artist:
+            from dataclasses import replace as _replace
+
+            effective = _replace(effective, album_artist=album_artist_hint)
+        if disc_hint and effective.disc_number is None:
+            from dataclasses import replace as _replace
+
+            effective = _replace(effective, disc_number=disc_hint[0], total_discs=disc_hint[1])
         self._save_lyrics(path, effective)
         if self.options.embed_metadata:
             cover_bytes = self._fetch_cover(effective.cover_url)

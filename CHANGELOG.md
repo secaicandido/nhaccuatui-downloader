@@ -17,6 +17,22 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
   removidos os hardcodes em `__init__.py`/`enrich.py`; badge de CI e URLs
   públicas do README/`pyproject.toml` corrigidos.
 
+## [0.8.0] - 2026-12-08
+
+### Adicionado/Corrigido (metadados pedidos pelo utilizador)
+
+- **Artista do álbum**: gravado a partir do álbum declarado (dict do álbum/
+  coleção) ou de álbum confirmado nas fontes; em downloads por álbum, o
+  contexto da coleção (artista declarado) preenche TPE2/albumartist — nunca
+  derivado dos artistas participantes da faixa.
+- **Nº do disco**: TPOS/discnumber/disctotal das fontes (match estrito) e
+  1/1 por contexto ao baixar álbuns.
+- **Copyright/Publisher**: TCOP a partir do copyright do álbum no iTunes
+  (pesquisa entity=album, padrão do companion), com síntese `℗ ano label`
+  só em álbum confirmado; TPUB = label editorial ou editora NCT.
+- Matching de títulos ignora qualificadores entre parênteses e “feat.”;
+  MusicBrainz com espaçamento de 1.1s entre pedidos.
+
 ## [0.7.1] - 2026-12-08
 
 ### Corrigido (auditoria de metadados contra o padrão do companion)

@@ -43,6 +43,7 @@ class NormalizedURL:
     kind: str  # "song" | "video" | "playlist" | "chart"
     key: str
     url: str  # URL canônica para requisição
+    source_segment: str = ""  # segmento original ("album" vs "playlist", etc.)
 
 
 def is_allowed_page_host(host: str | None) -> bool:
@@ -148,7 +149,7 @@ def normalize_input(raw: str) -> NormalizedURL:
 
     segment = _CANONICAL_SEGMENT[kind]
     url = f"{_BASE}/{segment}/{original_slug}"
-    return NormalizedURL(kind=kind, key=key, url=url)
+    return NormalizedURL(kind=kind, key=key, url=url, source_segment=first)
 
 
 def key_from_href(href: str) -> str | None:
