@@ -26,6 +26,7 @@ usuário ──▶ cli.py (Typer/Rich)
 | `client.py` | HTTP com timeout/retry, tradução de status para exceções, cookie opcional do usuário | Decidir qualidade |
 | `downloader.py` | Orquestrar extração → seleção → destino seguro → transferência → pós-processamento | Parsear HTML |
 | `metadata.py` | ID3 em MP3 (best-effort, nunca quebra o download) | Tocar em outros formatos |
+| `export.py` | Resolver lista (música/playlist/chart) → links por qualidade com fallback; formatar copiar/TXT-IDM/JSON | Baixar arquivos ou usar backend de terceiros |
 | `cli.py` | UX: comandos, tabelas, progresso, JSON, códigos de saída | Regra de negócio |
 | `utils.py` | Sanitização de nomes, templates de saída, extensão, durações | Rede/IO |
 
@@ -62,7 +63,17 @@ templates perigosos falham antes de qualquer rede.
 
 ## Fluxo de uma playlist
 
-`get_playlist`: payload Nuxt → dicts com `listSong/listSongs/songs/tracks`
+`get_playlist`/`get_chart` (mesmo `_get_collection`): payload Nuxt → dicts com `listSong/listSongs/songs/tracks`
 (ordem preservada, deduplicado por chave) → fallback: todos os song-dicts →
 fallback: hrefs `/song/` e `/bai-hat/` da página. Cada item vira
 `download_song(index=i, parent_dir=<pasta/Nome da Playlist>)`.
+
+## Fluxo "listar e exportar" (estilo nct.phanmem.me)
+
+`export.resolve_listing` reutiliza `get_song` por faixa: pede a qualidade
+escolhida e, se ela não existir/VIP, cai para a melhor não-VIP **daquela
+faixa** (falhas viram entradas com `error`, sem interromper a lista).
+`format_copy_text`/`format_idm_text` apenas formatam o `Listing` já
+resolvido — nenhum backend de terceiros é consultado. URLs assinadas são
+de curta duração: exporte e use logo (o download direto também renova o
+link uma vez em caso de 403).

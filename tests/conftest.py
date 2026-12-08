@@ -28,6 +28,10 @@ def make_client(handler: Handler, **overrides: object) -> NctClient:
 
 def fixture_router(request: httpx.Request) -> httpx.Response:
     path = request.url.path
+    if "/chart/" in path:
+        return httpx.Response(200, text=fixture_html("chart.html"))
+    if "KEYAAAA1111" in path or "KEYBBBB2222" in path:
+        return httpx.Response(200, text=fixture_html("playlist.html"))
     if "PLAYKEY12345" in path:
         return httpx.Response(200, text=fixture_html("playlist.html"))
     if "LEGACYKEY1" in path:

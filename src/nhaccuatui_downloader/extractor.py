@@ -28,7 +28,15 @@ from .exceptions import (
     ExtractionError,
     NhacCuaTuiError,
 )
-from .models import PlaylistInfo, SearchResult, Song, SongRef, StreamOption, bitrate_of
+from .models import (
+    ChartInfo,
+    PlaylistInfo,
+    SearchResult,
+    Song,
+    SongRef,
+    StreamOption,
+    bitrate_of,
+)
 from .nuxt import iter_nodes, parse_nuxt_data
 from .urls import NormalizedURL, canonical_song_url, key_from_href
 from .utils import parse_iso8601_duration
@@ -208,8 +216,11 @@ def _parse_stream_options(data: dict[str, Any]) -> list[StreamOption]:
 
 
 def _is_song_dict(node: Any) -> bool:
+    # Contêineres de coleção (ex.: meta do chart, com "items" de músicas)
+    # têm key/name próprios mas não são músicas.
     return (
         isinstance(node, dict)
+        and "items" not in node
         and isinstance(node.get("key"), str)
         and isinstance(node.get("name"), str)
         and any(field in node for field in _SONG_LIKE_FIELDS)
@@ -242,6 +253,7 @@ def _clean_page_title(raw: str) -> tuple[str, str]:
     text = re.sub(r"\s+", " ", raw or "").strip()
     text = re.split(r"\s+-\s+mp3 download", text, flags=re.IGNORECASE)[0]
     text = re.split(r"\|\s*lyric\b", text, flags=re.IGNORECASE)[0].strip()
+    text = re.split(r"\|\s*NhacCuaTui\b.*$", text, flags=re.IGNORECASE)[0].strip()
     parts = [p.strip() for p in text.split(" - ") if p.strip()]
     if not parts:
         return "", ""
@@ -307,8 +319,27 @@ class NctExtractor:
             "mudado o formato; verifique com 'info --json' e a URL direta."
         )
 
-    # -- playlist/álbum ---------------------------------------------------
+    # -- playlist/álbum/chart ----------------------------------------------
     def get_playlist(self, normalized: NormalizedURL) -> PlaylistInfo:
+        return self._get_collection(normalized)
+
+    def get_chart(self, normalized: NormalizedURL) -> ChartInfo:
+        """Resolve um ranking `/chart/<slug>` para referências de músicas.
+
+        O payload SSR da página de chart traz as primeiras posições; como
+        no nct.phanmem.me, nem toda colocação é necessariamente acessível
+        (VIP/indisponível) — as demais são resolvidas item a item ao baixar
+        ou exportar links.
+        """
+        collection = self._get_collection(normalized)
+        return ChartInfo(
+            chart_id=normalized.key,
+            title=collection.title,
+            url=collection.url,
+            songs=collection.songs,
+        )
+
+    def _get_collection(self, normalized: NormalizedURL) -> PlaylistInfo:
         html = self._client.get_text(normalized.url)
         soup = BeautifulSoup(html, "html.parser")
         payload = parse_nuxt_data(html)
@@ -321,11 +352,18 @@ class NctExtractor:
             for node in iter_nodes(payload):
                 if not isinstance(node, dict):
                     continue
-                for field in ("listSong", "listSongs", "songs", "tracks"):
+                for field in ("listSong", "listSongs", "songs", "tracks", "items"):
                     entries = node.get(field)
                     if not isinstance(entries, list):
                         continue
-                    playlist_title = _str_or_none(node.get("name") or node.get("title"))
+                    if field == "items":
+                        # Meta de chart: "name" é a data de atualização;
+                        # o título do ranking está em title/titleDetail.
+                        playlist_title = _str_or_none(
+                            node.get("titleDetail") or node.get("title") or node.get("name")
+                        )
+                    else:
+                        playlist_title = _str_or_none(node.get("name") or node.get("title"))
                     if playlist_title:
                         title = playlist_title
                     for entry in entries:
@@ -383,7 +421,7 @@ class NctExtractor:
             title = title_text or None
         if not refs:
             raise ExtractionError(
-                "Não foi possível listar as músicas desta playlist. "
+                "Não foi possível listar as músicas desta página. "
                 "O site pode ter mudado o formato da página."
             )
         return PlaylistInfo(

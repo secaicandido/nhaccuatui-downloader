@@ -23,8 +23,21 @@ from rich.table import Table
 from . import __version__
 from .client import NctClient
 from .config import Settings
-from .downloader import Downloader, DownloadOptions, PlaylistDownloadResult, SongDownloadResult
+from .downloader import (
+    ChartDownloadResult,
+    Downloader,
+    DownloadOptions,
+    PlaylistDownloadResult,
+    SongDownloadResult,
+)
 from .exceptions import NhacCuaTuiError
+from .export import (
+    format_copy_text,
+    format_idm_text,
+    quality_label,
+    resolve_listing,
+    write_idm_file,
+)
 from .extractor import NctExtractor
 from .models import Song
 from .urls import normalize_input
@@ -180,6 +193,7 @@ def _run_download(
     dry_run: bool,
     quiet: bool,
     no_progress: bool,
+    delay_seconds: float = 0.0,
 ) -> int:
     settings = _settings_with(output=output, quality=quality, workers=workers)
     failures = 0
@@ -196,6 +210,7 @@ def _run_download(
             workers=workers,
             dry_run=dry_run,
             retries=settings.retries,
+            delay_seconds=delay_seconds,
             progress_callback=reporter.callback if reporter.enabled else None,
         )
         with reporter:
@@ -206,11 +221,16 @@ def _run_download(
                     err_console.print(f"[red]✗ {url}: {exc}[/red]")
                     failures += 1
                     continue
-                if isinstance(result, PlaylistDownloadResult):
+                if isinstance(result, (PlaylistDownloadResult, ChartDownloadResult)):
+                    collection = (
+                        result.playlist
+                        if isinstance(result, PlaylistDownloadResult)
+                        else result.chart
+                    )
                     if not quiet:
                         console.print(
-                            f"[bold]{result.playlist.title}[/bold] "
-                            f"[dim]({len(result.playlist.songs)} músicas)[/dim]"
+                            f"[bold]{collection.title}[/bold] "
+                            f"[dim]({len(collection.songs)} músicas)[/dim]"
                         )
                     for item in result.results:
                         failures += 0 if _print_result(item, quiet=quiet) else 1
@@ -230,7 +250,7 @@ def _read_url_file(path: Path) -> list[str]:
     return urls
 
 
-@app.command(help="Baixa uma música, vídeo ou playlist (URL do NhacCuaTui).")
+@app.command(help="Baixa uma música, vídeo, playlist ou chart (URL do NhacCuaTui).")
 def download(
     urls: list[str] | None = typer.Argument(
         None, help="URL(s) do NhacCuaTui ou chave (opcional com --from-file)."
@@ -267,6 +287,9 @@ def download(
         False, "--quiet", help="Silencioso (apenas erros). Bom para scripts."
     ),
     no_progress: bool = typer.Option(False, "--no-progress", help="Desliga a barra de progresso."),
+    delay: float = typer.Option(
+        0.0, "--delay", min=0.0, help="Pausa (segundos) entre faixas em modo sequencial."
+    ),
 ) -> None:
     all_urls = list(urls or [])
     if from_file is not None:
@@ -289,6 +312,7 @@ def download(
         dry_run=dry_run,
         quiet=quiet,
         no_progress=no_progress,
+        delay_seconds=delay,
     )
     raise typer.Exit(code)
 
@@ -306,6 +330,9 @@ def playlist(
     dry_run: bool = typer.Option(False, "--dry-run", help="Só lista o que seria baixado."),
     quiet: bool = typer.Option(False, "--quiet", help="Silencioso (apenas erros)."),
     no_progress: bool = typer.Option(False, "--no-progress", help="Desliga a barra de progresso."),
+    delay: float = typer.Option(
+        0.0, "--delay", min=0.0, help="Pausa (segundos) entre faixas em modo sequencial."
+    ),
 ) -> None:
     code = _run_download(
         [url],
@@ -319,6 +346,44 @@ def playlist(
         dry_run=dry_run,
         quiet=quiet,
         no_progress=no_progress,
+        delay_seconds=delay,
+    )
+    raise typer.Exit(code)
+
+
+@app.command(help="Baixa um chart (ranking) sequencialmente, com pausa entre faixas.")
+def chart(
+    url: str = typer.Argument(..., help="URL do chart, ex.: /chart/1-5-d352-2025."),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Pasta de saída."),
+    quality: str | None = typer.Option(
+        None, "--quality", "-q", help="best (padrão), 128, 320 ou lossless."
+    ),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Substitui arquivos existentes."),
+    lyrics: bool = typer.Option(False, "--lyrics", help="Salva as letras ao lado do áudio."),
+    workers: int = typer.Option(1, "--workers", "-j", min=1, max=16, help="Downloads paralelos."),
+    delay: float = typer.Option(
+        1.0,
+        "--delay",
+        min=0.0,
+        help="Pausa (segundos) entre faixas (padrão: 1s, como na referência web).",
+    ),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Só lista o que seria baixado."),
+    quiet: bool = typer.Option(False, "--quiet", help="Silencioso (apenas erros)."),
+    no_progress: bool = typer.Option(False, "--no-progress", help="Desliga a barra de progresso."),
+) -> None:
+    code = _run_download(
+        [url],
+        output=output,
+        quality=quality,
+        overwrite=overwrite,
+        embed_metadata_flag=False,
+        lyrics=lyrics,
+        template=None,
+        workers=workers,
+        dry_run=dry_run,
+        quiet=quiet,
+        no_progress=no_progress,
+        delay_seconds=delay,
     )
     raise typer.Exit(code)
 
@@ -333,29 +398,39 @@ def info(
         False, "--show-url", help="Mostra as URLs completas das qualidades."
     ),
 ) -> None:
-    normalized = normalize_input(url)
+    try:
+        normalized = normalize_input(url)
+    except (NhacCuaTuiError, ValueError) as exc:
+        err_console.print(f"[red]✗ {exc}[/red]")
+        raise typer.Exit(1) from exc
     settings = _settings_with()
     try:
         with _build_client(settings) as client:
             extractor = NctExtractor(client)
-            if normalized.kind == "playlist":
-                playlist_info = extractor.get_playlist(normalized)
+            if normalized.kind in {"playlist", "chart"}:
+                if normalized.kind == "chart":
+                    collection = extractor.get_chart(normalized)
+                    collection_key = collection.chart_id
+                else:
+                    collection = extractor.get_playlist(normalized)
+                    collection_key = collection.key
                 if as_json:
                     typer.echo(
                         json.dumps(
                             {
-                                "type": "playlist",
-                                "key": playlist_info.key,
-                                "title": playlist_info.title,
-                                "url": playlist_info.url,
+                                "type": normalized.kind,
+                                "key": collection_key,
+                                "title": collection.title,
+                                "url": collection.url,
                                 "songs": [
                                     {
                                         "key": s.key,
                                         "title": s.title,
                                         "artist": s.artist,
+                                        "duration_seconds": s.duration_seconds,
                                         "url": s.url,
                                     }
-                                    for s in playlist_info.songs
+                                    for s in collection.songs
                                 ],
                             },
                             ensure_ascii=False,
@@ -363,16 +438,20 @@ def info(
                         )
                     )
                     return
-                table = Table(title=playlist_info.title, show_lines=False)
+                table = Table(title=collection.title, show_lines=False)
                 table.add_column("#", justify="right")
                 table.add_column("Música")
                 table.add_column("Artista")
-                for i, ref in enumerate(playlist_info.songs, start=1):
-                    table.add_row(str(i), ref.title or ref.key, ref.artist or "")
+                table.add_column("Duração")
+                for i, ref in enumerate(collection.songs, start=1):
+                    table.add_row(
+                        str(i),
+                        ref.title or ref.key,
+                        ref.artist or "",
+                        format_duration(ref.duration_seconds),
+                    )
                 console.print(table)
-                console.print(
-                    f"[dim]{len(playlist_info.songs)} música(s) — {playlist_info.url}[/dim]"
-                )
+                console.print(f"[dim]{len(collection.songs)} música(s) — {collection.url}[/dim]")
                 return
 
             song_info: Song = extractor.get_song(normalized)
@@ -443,6 +522,133 @@ def info(
     except NhacCuaTuiError as exc:
         err_console.print(f"[red]✗ {exc}[/red]")
         raise typer.Exit(1) from exc
+
+
+@app.command(
+    "list",
+    help="Lista música/playlist/chart com links na qualidade escolhida "
+    "(tabela, copiar, TXT para IDM ou JSON) — sem baixar os arquivos.",
+)
+def list_command(
+    url: str = typer.Argument(..., help="URL de música, playlist/álbum ou chart."),
+    quality: str | None = typer.Option(
+        None, "--quality", "-q", help="best (padrão), 128, 320 ou lossless."
+    ),
+    output_format: str = typer.Option("table", "--format", "-f", help="table | copy | txt | json."),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Arquivo de saída (copy/txt/json) ou pasta (txt)."
+    ),
+    output_dir: Path | None = typer.Option(
+        None, "--output-dir", help="Pasta do TXT para IDM (padrão: pasta atual)."
+    ),
+) -> None:
+    if output_format not in {"table", "copy", "txt", "json"}:
+        err_console.print(
+            f"[red]✗ Formato inválido: {output_format!r}. Use table, copy, txt ou json.[/red]"
+        )
+        raise typer.Exit(2)
+    if output_format == "table" and output is not None:
+        err_console.print("[red]✗ --output não é aceito com --format table.[/red]")
+        raise typer.Exit(2)
+    try:
+        normalized = normalize_input(url)
+    except (NhacCuaTuiError, ValueError) as exc:
+        err_console.print(f"[red]✗ {exc}[/red]")
+        raise typer.Exit(1) from exc
+    settings = _settings_with(quality=quality)
+    try:
+        with _build_client(settings) as client:
+            listing = resolve_listing(NctExtractor(client), normalized, settings.quality)
+    except NhacCuaTuiError as exc:
+        err_console.print(f"[red]✗ {exc}[/red]")
+        raise typer.Exit(1) from exc
+    if listing.skipped_count:
+        err_console.print(
+            f"[yellow]⚠ {listing.skipped_count} item(ns) sem link na qualidade pedida "
+            f"(VIP/indisponível) — {listing.available_count}/{listing.total} com link.[/yellow]"
+        )
+    if output_format == "json":
+        payload = json.dumps(
+            {
+                "title": listing.title,
+                "url": listing.url,
+                "quality": listing.quality,
+                "total": listing.total,
+                "available": listing.available_count,
+                "entries": [
+                    {
+                        "index": e.index,
+                        "title": e.title,
+                        "artist": e.artist,
+                        "duration_seconds": e.duration_seconds,
+                        "quality": e.quality,
+                        "url": e.url,
+                        "file_size": e.file_size,
+                        "error": e.error,
+                    }
+                    for e in listing.entries
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        if output is not None:
+            _write_text_output(output, payload + "\n")
+            console.print(f"[green]✓[/green] JSON salvo em {output}")
+        else:
+            typer.echo(payload)
+        return
+    if output_format == "copy":
+        text = format_copy_text(listing)
+        if output is not None:
+            _write_text_output(output, text)
+            console.print(f"[green]✓[/green] Links salvos em {output}")
+        else:
+            typer.echo(text.rstrip("\n"))
+        return
+    if output_format == "txt":
+        if output is not None and output.suffix.lower() == ".txt":
+            dest = _write_text_output(output, format_idm_text(listing))
+        elif output is not None:
+            dest = write_idm_file(listing, output)
+        else:
+            dest = write_idm_file(listing, output_dir or Path.cwd())
+        console.print(
+            f"[green]✓[/green] TXT para IDM criado: {dest} "
+            f"[dim]({listing.available_count} links — IDM: Tasks → Import → From Text File)[/dim]"
+        )
+        return
+    table = Table(title=f"{listing.title} — {quality_label(listing.quality)}")
+    table.add_column("#", justify="right")
+    table.add_column("Música")
+    table.add_column("Artista")
+    table.add_column("Duração")
+    table.add_column("Qualidade")
+    table.add_column("Tamanho")
+    for entry in listing.entries:
+        badge = "—"
+        if entry.quality:
+            badge = "FLAC" if entry.quality.lower().startswith("loss") else f"{entry.quality} kbps"
+        table.add_row(
+            str(entry.index),
+            entry.title,
+            entry.artist or "--",
+            format_duration(entry.duration_seconds),
+            badge,
+            _format_bytes(entry.file_size),
+        )
+    console.print(table)
+    console.print(
+        f"[dim]{listing.available_count}/{listing.total} links "
+        f"({quality_label(listing.quality)}) — {listing.url}[/dim]"
+    )
+
+
+def _write_text_output(path: Path, content: str) -> Path:
+    if path.parent and str(path.parent) not in {"", "."}:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
 
 
 @app.command(help="Busca músicas no NhacCuaTui e lista título/artista/duração.")

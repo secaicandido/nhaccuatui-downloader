@@ -2,6 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.2.0] - 2026-12-08
+
+### Adicionado (paridade com nct.phanmem.me v2.1, de forma nativa)
+
+- **Charts**: URLs `/chart/<slug>` (ex.: `/chart/1-5-d352-2025`) em `download`, comando `chart`, `info` e `list`; playlists legadas `/me/create/<slug>` também são aceitas.
+- **Comando `list`**: resolve música/playlist/chart em tabela com qualidade e tamanho por faixa, `--format copy` (links para colar no IDM), `--format txt` (arquivo `nct-<álbum>-<qualidade>-<timestamp>.txt` para IDM: Tasks → Import → From Text File) e `--format json`. Qualidade pedida tem fallback por faixa para a melhor não-VIP (como na referência), com contagem de itens sem link.
+- **`--delay`**: pausa entre faixas em downloads sequenciais de coleção (chart usa 1s por padrão).
+- **Refresh de link expirado**: ao receber 403 de um stream (URL assinada vencida), a página é resolvida de novo uma vez e o download é repetido com o link novo.
+
+### Corrigido
+
+- `info` com URL inválida agora imprime erro amigável (exit 1) em vez de traceback.
+
 ## [0.1.0] - 2026-12-08
 
 ### Adicionado

@@ -15,7 +15,13 @@ Uso como biblioteca::
 
 from .client import NctClient, NhacCuaTuiClient
 from .config import Settings
-from .downloader import Downloader, DownloadOptions, SongDownloadResult, download_url
+from .downloader import (
+    ChartDownloadResult,
+    Downloader,
+    DownloadOptions,
+    SongDownloadResult,
+    download_url,
+)
 from .exceptions import (
     ContentNotFoundError,
     ContentUnavailableError,
@@ -26,11 +32,19 @@ from .exceptions import (
     NhacCuaTuiError,
     UnsupportedURLError,
 )
+from .export import (
+    Listing,
+    ListingEntry,
+    format_copy_text,
+    format_idm_text,
+    idm_filename,
+    resolve_listing,
+)
 from .extractor import NctExtractor, select_stream
-from .models import PlaylistInfo, SearchResult, Song, SongRef, StreamOption
+from .models import ChartInfo, PlaylistInfo, SearchResult, Song, SongRef, StreamOption
 from .urls import normalize_input
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -41,12 +55,20 @@ __all__ = [
     "Downloader",
     "DownloadOptions",
     "SongDownloadResult",
+    "ChartDownloadResult",
     "download_url",
     "normalize_input",
     "select_stream",
+    "resolve_listing",
+    "format_copy_text",
+    "format_idm_text",
+    "idm_filename",
+    "Listing",
+    "ListingEntry",
     "Song",
     "SongRef",
     "PlaylistInfo",
+    "ChartInfo",
     "SearchResult",
     "StreamOption",
     "NhacCuaTuiError",

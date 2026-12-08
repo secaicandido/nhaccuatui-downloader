@@ -155,6 +155,97 @@ def test_download_saves_lyrics_sidecar(tmp_path: Path):
     assert lyrics_path.read_text(encoding="utf-8") == "Lời bài hát mẫu"
 
 
+def test_download_chart_uses_index_prefix_and_subdir(tmp_path: Path):
+    from nhaccuatui_downloader.models import ChartInfo
+
+    refs = [
+        SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111"),
+        SongRef(key="KEYBBBB2222", url="https://www.nhaccuatui.com/song/KEYBBBB2222"),
+    ]
+    chart = ChartInfo(
+        chart_id="1-5-d352-2025",
+        title="Top 50 Teste",
+        url="https://www.nhaccuatui.com/chart/1-5-d352-2025",
+        songs=refs,
+    )
+
+    class ChartStub(StubExtractor):
+        def get_chart(self, normalized):  # noqa: ANN001, ANN201
+            return chart
+
+    songs = {
+        "KEYAAAA1111": make_song("KEYAAAA1111", "Bài Một"),
+        "KEYBBBB2222": make_song("KEYBBBB2222", "Bài Hai"),
+    }
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        ChartStub(songs),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/chart/1-5-d352-2025")
+    assert result.succeeded == 2
+    names = sorted(p.name for p in tmp_path.rglob("*.mp3"))
+    assert names == ["01 - Nghệ Sĩ Mẫu - Bài Một.mp3", "02 - Nghệ Sĩ Mẫu - Bài Hai.mp3"]
+    assert all(p.parent.name == "Top 50 Teste" for p in tmp_path.rglob("*.mp3"))
+
+
+def test_expired_link_is_refreshed_once(tmp_path: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "expired" in str(request.url):
+            return httpx.Response(403, text="expired")
+        return httpx.Response(200, content=CONTENT, headers={"Content-Length": str(len(CONTENT))})
+
+    expired = make_song()
+    expired.streams = [StreamOption("128", "https://stream.nct.vn/resa/fake/expired.mp3?st=old")]
+    fresh = make_song()
+    fresh.streams = [StreamOption("128", "https://stream.nct.vn/resa/fake/fresh.mp3?st=new")]
+
+    class QueueExtractor:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def get_song(self, normalized):  # noqa: ANN001, ANN201
+            self.calls += 1
+            return expired if self.calls == 1 else fresh
+
+    extractor = QueueExtractor()
+    client = make_client(handler)
+    dl = Downloader(
+        extractor,  # type: ignore[arg-type]
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, quality="128"),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    assert result.path is not None and result.path.read_bytes() == CONTENT
+    assert extractor.calls == 2
+    assert result.stream is not None and "fresh.mp3" in result.stream.url
+
+
+def test_playlist_delay_between_sequential_items(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    sleeps: list[float] = []
+    monkeypatch.setattr("nhaccuatui_downloader.downloader.time.sleep", lambda s: sleeps.append(s))
+    refs = [
+        SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111"),
+        SongRef(key="KEYBBBB2222", url="https://www.nhaccuatui.com/song/KEYBBBB2222"),
+        SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111"),
+    ]
+    playlist = PlaylistInfo(key="PLAYKEY12345", title="P", url="x", songs=refs)
+    songs = {
+        "KEYAAAA1111": make_song("KEYAAAA1111", "Bài Một"),
+        "KEYBBBB2222": make_song("KEYBBBB2222", "Bài Hai"),
+    }
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor(songs, playlist),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, delay_seconds=2.5),
+    )
+    dl.download_url("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
+    assert sleeps == [2.5, 2.5]
+
+
 def test_hls_without_ffmpeg_fails_clearly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("nhaccuatui_downloader.downloader.shutil.which", lambda name: None)
     song = make_song()

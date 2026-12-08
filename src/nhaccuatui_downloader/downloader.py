@@ -28,7 +28,7 @@ from .exceptions import (
 )
 from .extractor import NctExtractor, select_stream
 from .metadata import embed_metadata
-from .models import PlaylistInfo, Song, SongRef, StreamOption
+from .models import ChartInfo, PlaylistInfo, Song, SongRef, StreamOption
 from .urls import NormalizedURL, canonical_song_url, is_allowed_media_url, normalize_input
 from .utils import infer_extension, render_output_template, sanitize_filename
 
@@ -48,6 +48,7 @@ class DownloadOptions:
     playlist_subdir: bool = True
     dry_run: bool = False
     retries: int = 3
+    delay_seconds: float = 0.0  # pausa entre itens em downloads sequenciais de coleção
     progress_callback: ProgressCallback | None = None
 
     def validate(self) -> DownloadOptions:
@@ -55,6 +56,8 @@ class DownloadOptions:
             raise ValueError("workers deve estar entre 1 e 16.")
         if self.retries < 0:
             raise ValueError("retries não pode ser negativo.")
+        if not 0 <= self.delay_seconds <= 3600:
+            raise ValueError("delay_seconds deve estar entre 0 e 3600.")
         return self
 
 
@@ -78,6 +81,16 @@ class PlaylistDownloadResult:
         return sum(1 for r in self.results if r.status in {"downloaded", "skipped", "dry-run"})
 
 
+@dataclass(slots=True)
+class ChartDownloadResult:
+    chart: ChartInfo
+    results: list[SongDownloadResult]
+
+    @property
+    def succeeded(self) -> int:
+        return sum(1 for r in self.results if r.status in {"downloaded", "skipped", "dry-run"})
+
+
 class Downloader:
     """Baixa músicas/playlists usando extractor + client injetados."""
 
@@ -87,10 +100,14 @@ class Downloader:
         self.options = options.validate()
 
     # -- API pública -------------------------------------------------------
-    def download_url(self, raw_url: str) -> SongDownloadResult | PlaylistDownloadResult:
+    def download_url(
+        self, raw_url: str
+    ) -> SongDownloadResult | PlaylistDownloadResult | ChartDownloadResult:
         normalized = normalize_input(raw_url)
         if normalized.kind == "playlist":
             return self.download_playlist(normalized)
+        if normalized.kind == "chart":
+            return self.download_chart(normalized)
         return self.download_song(normalized)
 
     def resolve_song(self, normalized: NormalizedURL) -> tuple[Song, StreamOption]:
@@ -112,7 +129,17 @@ class Downloader:
         if self.options.dry_run:
             return SongDownloadResult(status="dry-run", path=dest, song=song, stream=stream)
         try:
-            result = self._fetch_stream(stream, dest)
+            try:
+                result = self._fetch_stream(stream, dest)
+            except ContentUnavailableError:
+                # URLs assinadas do CDN expiram: resolve a página de novo
+                # uma única vez e tenta com o link recém-emitido.
+                fresh_song, fresh_stream = self.resolve_song(normalized)
+                if fresh_stream.url == stream.url:
+                    raise
+                song, stream = fresh_song, fresh_stream
+                dest = self._destination_for(song, stream, index=index, parent_dir=parent_dir)
+                result = self._fetch_stream(stream, dest)
             result.song = song
             result.stream = stream
             if result.status == "downloaded":
@@ -127,24 +154,37 @@ class Downloader:
 
     def download_playlist(self, normalized: NormalizedURL) -> PlaylistDownloadResult:
         playlist = self._extractor.get_playlist(normalized)
-        parent = (
-            self.options.output_dir / sanitize_filename(playlist.title or playlist.key)
-            if self.options.playlist_subdir
-            else self.options.output_dir
-        )
+        parent = self._collection_dir(playlist.title or playlist.key)
+        results = self._download_refs(playlist.songs, parent)
+        return PlaylistDownloadResult(playlist=playlist, results=results)
 
+    def download_chart(self, normalized: NormalizedURL) -> ChartDownloadResult:
+        chart = self._extractor.get_chart(normalized)
+        parent = self._collection_dir(chart.title or chart.chart_id)
+        results = self._download_refs(chart.songs, parent)
+        return ChartDownloadResult(chart=chart, results=results)
+
+    def _collection_dir(self, title: str) -> Path:
+        if self.options.playlist_subdir:
+            return self.options.output_dir / sanitize_filename(title)
+        return self.options.output_dir
+
+    def _download_refs(self, refs: list[SongRef], parent: Path) -> list[SongDownloadResult]:
         def task(item: tuple[int, SongRef]) -> SongDownloadResult:
             index, ref = item
             ref_normalized = normalize_input(ref.url)
             return self.download_song(ref_normalized, index=index, parent_dir=parent)
 
-        items = list(enumerate(playlist.songs, start=1))
+        items = list(enumerate(refs, start=1))
         if self.options.workers > 1 and len(items) > 1:
             with ThreadPoolExecutor(max_workers=self.options.workers) as pool:
-                results = list(pool.map(task, items))
-        else:
-            results = [task(item) for item in items]
-        return PlaylistDownloadResult(playlist=playlist, results=results)
+                return list(pool.map(task, items))
+        results: list[SongDownloadResult] = []
+        for position, item in enumerate(items):
+            if position > 0 and self.options.delay_seconds > 0:
+                time.sleep(self.options.delay_seconds)
+            results.append(task(item))
+        return results
 
     # -- caminhos ----------------------------------------------------------
     def _destination_for(
@@ -332,7 +372,7 @@ def download_url(
     settings: Settings | None = None,
     transport: httpx.BaseTransport | None = None,
     **options: object,
-) -> SongDownloadResult | PlaylistDownloadResult:
+) -> SongDownloadResult | PlaylistDownloadResult | ChartDownloadResult:
     """Atalho de biblioteca: baixa uma URL sem montar a CLI."""
     resolved_settings = settings or Settings.from_env()
     if output_dir is not None:
@@ -359,6 +399,7 @@ __all__ = [
     "DownloadOptions",
     "SongDownloadResult",
     "PlaylistDownloadResult",
+    "ChartDownloadResult",
     "Downloader",
     "download_url",
     "canonical_song_url",

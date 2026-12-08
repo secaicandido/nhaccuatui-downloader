@@ -6,10 +6,34 @@ CLI e biblioteca Python para baixar **músicas, vídeos e playlists/álbuns do [
 
 > ⚠️ **Aviso sobre direitos autorais:** baixe apenas conteúdo que você tem o direito de baixar (ex.: música sob licença que permite, gravação própria, domínio público) ou que esteja publicamente acessível para uso pessoal conforme os Termos do NhacCuaTui e a lei local. Este projeto **não contorna VIP, login, CAPTCHA nem DRM**: se uma qualidade é VIP, ele avisa e para — a menos que você forneça a *sua própria* sessão (`NCT_COOKIE`) para conteúdo ao qual sua conta já tem acesso.
 
+## 🆕 v0.2.0 — funcionalidades do nct.phanmem.me (v2.1), nativas
+
+Portamos o fluxo da ferramenta web de referência para a CLI local — **sem usar o backend dela** (os links são resolvidos direto nas páginas do NhacCuaTui):
+
+| No site nct.phanmem.me | Aqui |
+|---|---|
+| Colar URL de música/álbum/playlist/**chart** e "Lấy danh sách" | `download`, `playlist`, **`chart`** e **`list`** aceitam `/song/`, `/album/`, `/playlist/` e **`/chart/1-5-d352-2025`** |
+| Seletor 128 / 320 / Lossless (padrão Lossless) | `--quality 128\|320\|lossless` em todos os comandos |
+| 📋 Copiar todos os links | `list <URL> --format copy` (texto pronto para colar no IDM) |
+| 📄 Arquivo TXT para IDM | `list <URL> --format txt` → `nct-<álbum>-<qualidade>-<timestamp>.txt` com instruções Tasks → Import → From Text File |
+| 💾 Baixar tudo sequencial, com retry e pausa | `download/playlist/chart` sequencial com `--delay 1` (chart: 1s por padrão) |
+| Link expirado (403) → pegar link novo | Download **renova o link automaticamente** uma vez ao receber 403 |
+
+```bash
+# Fluxo espelho do site: primeiro a lista, depois baixar/exportar
+nhaccuatui-downloader list "https://www.nhaccuatui.com/chart/1-5-d352-2025" --quality lossless --format table
+nhaccuatui-downloader list "https://www.nhaccuatui.com/album/<slug>-<chave>" --format txt   # TXT p/ IDM
+nhaccuatui-downloader list "https://www.nhaccuatui.com/playlist/<slug>-<chave>" --format copy | wl-copy
+nhaccuatui-downloader chart "https://www.nhaccuatui.com/chart/1-5-d352-2025" -o ~/Music/Charts
+```
+
+> Nota de chart: a página SSR traz as primeiras posições do ranking; faixas VIP/indisponíveis são reportadas como falhas/`skipped` sem interromper o restante — o mesmo comportamento (≈85–90%) descrito na referência.
+
 ## ✨ Recursos
 
 - 🎧 **Música e vídeo** por URL antiga (`/bai-hat/...html`, `/video/...`) ou nova (`/song/...`, aceita até a chave solta, ex.: `kw18GUIa7Mxb`);
-- 📂 **Playlists e álbuns** completos, em subpasta com o título, arquivos numerados (`01 - Artista - Título.mp3`);
+- 📂 **Playlists, álbuns e charts** completos, em subpasta com o título, arquivos numerados (`01 - Artista - Título.mp3`);
+- 📋 **Listar e exportar links** sem baixar: tabela com qualidade/tamanho por faixa, texto para copiar ou **TXT para IDM** (`list`);
 - 🔊 **Qualidades** `128`, `320`, `lossless` ou `best` (maior qualidade **não-VIP** disponível);
 - ⏯️ **Retomada**: baixa para `.part` e continua com `Range` se cair — nada de recomeçar do zero;
 - 🏷️ **Metadados opcionais**: ID3 (título/artista/álbum/capa) com `--embed-metadata` e letra em `.lyrics.txt` com `--lyrics`;
@@ -81,6 +105,7 @@ nhaccuatui-downloader search "để dành cho em" --limit 5
 | `-t, --template` | conforme o tipo | `{artist} {title} {album} {key} {index:02d}` |
 | `-j, --workers` | `1` | Downloads paralelos em playlists (seja gentil: 1–3) |
 | `--from-file` | — | Arquivo com URLs |
+| `--delay` | `0` (`chart`: `1`) | Pausa em segundos entre faixas (modo sequencial) |
 | `--dry-run` | off | Resolve e mostra destinos, sem baixar |
 | `--quiet` / `--no-progress` | off | Saída mínima / sem barra (bom para scripts) |
 
@@ -164,6 +189,7 @@ nhaccuatui-downloader/
 │   ├── config.py       # Settings a partir de NCT_*
 │   ├── downloader.py   # streaming + retomada (.part) + HLS/ffmpeg + playlists
 │   ├── extractor.py    # Nuxt → JSON-LD → og:audio → tags/regex; seleção de qualidade
+│   ├── export.py       # listar/exportar links: copiar, TXT p/ IDM, JSON (estilo nct.phanmem.me)
 │   ├── nuxt.py         # descompactação do __NUXT_DATA__ (devalue)
 │   ├── urls.py         # validação de host, chave, tipos song/video/playlist
 │   ├── metadata.py     # ID3 opcional (mutagen)
