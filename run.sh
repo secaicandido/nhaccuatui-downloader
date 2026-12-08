@@ -21,8 +21,8 @@ if [ ! -x ".venv/bin/python" ]; then
     python3 -m venv .venv
 fi
 
-if [ ! -x ".venv/bin/nhaccuatui-downloader" ]; then
-    echo "▸ Instalando nhaccuatui-downloader e dependências (primeira vez) ..."
+if [ ! -x ".venv/bin/nhaccuatui-downloader" ] || ! .venv/bin/python -c "import fastapi" 2>/dev/null; then
+    echo "▸ Instalando nhaccuatui-downloader e dependências ..."
     .venv/bin/python -m pip install --quiet --upgrade pip
     .venv/bin/python -m pip install -e .
 fi

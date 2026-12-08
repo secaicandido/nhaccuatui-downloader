@@ -28,6 +28,9 @@ usuário ──▶ cli.py (Typer/Rich)
 | `metadata.py` | Embed completo: ID3v2.3 (MP3), Vorbis (FLAC/Ogg), tags MP4 (M4A) — best-effort | Buscar metadados |
 | `enrich.py` | Fill-only-missing via Deezer/iTunes/MusicBrainz/LRCLIB (match conservador + cache) | Sobrescrever dados do NCT |
 | `export.py` | Resolver lista (música/playlist/chart) → links por qualidade com fallback; formatar copiar/TXT-IDM/JSON | Baixar arquivos ou usar backend de terceiros |
+| `web/app.py` | Rotas FastAPI (`/api/search`, `/api/preview`, `/api/export`, `/api/jobs`, SSE, `/api/files`) e serving do frontend | Lógica de download (delega ao Downloader) |
+| `web/jobs.py` | Jobs em threads com snapshot de progresso thread-safe + cancelamento | Parse HTTP (usa extractor/client existentes) |
+| `web/static/` | Frontend vanilla (sem build): preview, opções, progresso SSE, histórico | — |
 | `cli.py` | UX: comandos, tabelas, progresso, JSON, códigos de saída | Regra de negócio |
 | `utils.py` | Sanitização de nomes, templates de saída, extensão, durações | Rede/IO |
 
