@@ -13,6 +13,15 @@ Uso como biblioteca::
         result = downloader.download_url("https://www.nhaccuatui.com/song/...")
 """
 
+from importlib import metadata as _metadata
+
+try:
+    # Fonte única de verdade: [project] version em pyproject.toml, embutida
+    # nos metadados do pacote pela hatchling ao instalar/buildar.
+    __version__ = _metadata.version("nhaccuatui-downloader")
+except _metadata.PackageNotFoundError:  # ex.: execução a partir de src/ sem instalar
+    __version__ = "0.0.0+unknown"
+
 from .client import NctClient, NhacCuaTuiClient
 from .config import Settings
 from .downloader import (
@@ -54,8 +63,6 @@ from .models import (
     StreamOption,
 )
 from .urls import normalize_input
-
-__version__ = "0.7.0"
 
 __all__ = [
     "__version__",

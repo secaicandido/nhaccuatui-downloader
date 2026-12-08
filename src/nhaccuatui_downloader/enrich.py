@@ -19,9 +19,10 @@ from difflib import SequenceMatcher
 from typing import Any
 from urllib.parse import urlencode
 
+from . import __version__
 from .models import Song
 
-ENRICH_USER_AGENT = "nhaccuatui-downloader/0.7.0 (local CLI; python-httpx)"
+ENRICH_USER_AGENT = f"nhaccuatui-downloader/{__version__} (local CLI; python-httpx)"
 FetchJson = Callable[..., Any]
 
 _COMPOSER_ROLES = {"composer", "author", "writer", "lyricist"}
