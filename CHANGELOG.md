@@ -2,6 +2,24 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.2] - 2026-12-08
+
+### Corrigido
+
+- **Álbuns/playlists/charts cujo SSR vem truncado** (ex.: álbum
+  `7JTFGEzVIAVH` “Museu”, que só via o título): o extrator agora cai para a
+  **Graph API do próprio NCT** (`/api/v1/playlist/detail/{key}`,
+  `/api/v1/playlist/charts/{key}`, `/api/v1/song/detail/{key}` — os mesmos
+  endpoints que o site usa no browser, com os headers do interceptor web;
+  sem assinatura X-sign, que estes endpoints de leitura não exigem).
+- O dict-meta da coleção (key == chave do álbum/chart) já não é contado como
+  uma “música” da lista.
+- Entradas de stream já não são filtradas pelo campo `status` (na Graph API,
+  128/320 vêm com `status: 1` e funcionam; a disponibilidade é validada no
+  download, com refresh de link em 403).
+- `Settings.from_env()` sem `NCT_OUTPUT_DIR` devolvia um `member_descriptor`
+  em vez do `Path` padrão (quebrava a web/CLI sem a variável definida).
+
 ## [0.4.1] - 2026-12-08
 
 ### Corrigido

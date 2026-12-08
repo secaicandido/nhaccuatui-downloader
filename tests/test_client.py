@@ -1,3 +1,5 @@
+from typing import Any
+
 import httpx
 import pytest
 from conftest import make_client
@@ -6,6 +8,7 @@ from nhaccuatui_downloader.exceptions import (
     ContentNotFoundError,
     ContentUnavailableError,
     InvalidURLError,
+    NhacCuaTuiError,
 )
 
 PAGE_URL = "https://www.nhaccuatui.com/song/FAKEKEY1234"
@@ -63,6 +66,34 @@ def test_get_json_external_allowlist_and_no_cookie_leak():
     data = client.get_json_external("https://api.deezer.com/search?q=test")
     assert data == {"ok": True}
     assert "cookie" not in seen
+
+
+def test_get_graph_json_envelope_and_headers():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["headers"] = {k.lower(): v for k, v in request.headers.items()}
+        seen["query"] = dict(request.url.params)
+        seen["path"] = request.url.path
+        return httpx.Response(200, json={"code": 0, "data": {"ok": True}})
+
+    client = make_client(handler)
+    data = client.get_graph_json(
+        "/api/v1/playlist/detail/7JTFGEzVIAVH", {"key": "7JTFGEzVIAVH", "pageindex": 1}
+    )
+    assert data == {"ok": True}
+    assert seen["path"] == "/api/v1/playlist/detail/7JTFGEzVIAVH"
+    assert seen["headers"]["x-nct-os"] == "web"
+    assert seen["headers"]["x-nct-language"] == "vi"
+    assert "timestamp" in seen["query"]
+
+
+def test_get_graph_json_error_envelope_and_bad_path():
+    client = make_client(lambda req: httpx.Response(200, json={"code": -1121, "msg": "bad params"}))
+    with pytest.raises(InvalidURLError):
+        client.get_graph_json("https://evil.example/api/v1/x")
+    with pytest.raises(NhacCuaTuiError):
+        client.get_graph_json("/api/v1/playlist/detail/X", {"key": "X"})
 
 
 def test_get_bytes_cover_cdn_hosts():

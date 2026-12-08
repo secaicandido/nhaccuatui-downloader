@@ -136,7 +136,12 @@ def _embed_id3(
     set_text(TIT2, song.title)
     set_text(TPE1, artists)
     set_text(TPE2, _album_artists(song))
-    set_text(TALB, song.album)
+    if _texts(song.album):
+        set_text(TALB, song.album)
+    else:
+        # Sem álbum conhecido, remove o TALB pré-existente do ficheiro
+        # (muitos MP3 do NCT trazem a watermark "NhacCuaTui.com" como álbum).
+        audio.delall("TALB")
     set_text(TDRC, song.release_date)
     number, total = _effective_track(song, track_number)
     if track_number is not None and total_tracks is not None:

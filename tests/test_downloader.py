@@ -213,6 +213,24 @@ def test_html_response_is_not_saved_as_audio(tmp_path: Path):
     assert not list(tmp_path.glob("*.mp3"))
 
 
+def test_filename_with_dots_in_artist_is_not_truncated(tmp_path: Path):
+    song = make_song()
+    song.artist = "Trono Oficial, Sizy, Micha Star feat. Leila Africano, OG"
+    song.title = "Poética Métrica"
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": song}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, enrich=False, embed_metadata=False),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    assert result.path is not None
+    assert result.path.name == (
+        "Trono Oficial, Sizy, Micha Star feat. Leila Africano, OG - Poética Métrica.mp3"
+    )
+
+
 def test_download_saves_lyrics_sidecar(tmp_path: Path):
     song = make_song()
     song.lyrics = "Lời bài hát mẫu"
