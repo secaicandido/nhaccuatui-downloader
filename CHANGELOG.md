@@ -2,6 +2,24 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.3.0] - 2026-12-08
+
+### Adicionado (metadados completos, como no spotify-downloader)
+
+- **Embed por padrão** (`--no-embed-metadata` desliga): MP3 recebe ID3v2.3 com
+  título, artistas, artista do álbum, álbum, data, faixa/disco (posição na
+  coleção ou no álbum), gênero, compositor, selo/editora, ISRC, BPM, idioma,
+  letra (USLT), capa, URL-fonte (WOAS/COMM) e TXXX (NCT_KEY, ARTISTS, EXPLICIT).
+  FLAC/Ogg recebem comentários Vorbis (+picture) e M4A/MP4, tags MP4 equivalentes.
+- **Enriquecimento fill-only-missing** (`--no-enrich` desliga) via Deezer, iTunes,
+  MusicBrainz (compositor) e LRCLIB (letra reserva), com match conservador por
+  título/artista/duração e cache — espelhando o `enrich_metadata` do companion
+  do spotify-downloader, sem sobrescrever dados do NCT. Chamadas externas usam
+  cliente separado, **sem o cookie do NCT**.
+- **Extração NCT mais rica**: lista de artistas (`artist[]`), artista do álbum,
+  editora (`provider`), gênero, `dateRelease` normalizada (ms → YYYY-MM-DD) e
+  capa em alta (`_300` → `_1000`; `bgImage` como reserva).
+
 ## [0.2.0] - 2026-12-08
 
 ### Adicionado (paridade com nct.phanmem.me v2.1, de forma nativa)

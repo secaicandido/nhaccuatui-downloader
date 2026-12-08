@@ -1,11 +1,45 @@
-"""Embutimento opcional de metadados ID3 (MP3) via mutagen."""
+"""Embutimento completo de metadados no arquivo de áudio (como o companion
+do spotify-downloader): MP3 via ID3v2.3, FLAC/Ogg via Vorbis comments e
+M4A/MP4 via tags MP4. Best-effort — retorna False em vez de levantar."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 
 from .models import Song
+
+
+def _image_mime(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:3] == b"GIF":
+        return "image/gif"
+    return "image/jpeg"
+
+
+def _texts(value: object) -> list[str]:
+    if value is None:
+        return []
+    raw = list(value) if isinstance(value, (list, tuple, set)) else [value]
+    return [str(item).strip() for item in raw if str(item).strip()]
+
+
+def _artists(song: Song) -> list[str]:
+    artists = _texts(song.artists)
+    if artists:
+        return artists
+    return _texts(song.artist)
+
+
+def _album_artists(song: Song) -> list[str]:
+    values = _texts(song.album_artist)
+    if values:
+        return values
+    artists = _artists(song)
+    return artists[:1] if artists else []
 
 
 def embed_metadata(
@@ -13,52 +47,270 @@ def embed_metadata(
     song: Song,
     *,
     cover_bytes: bytes | None = None,
+    track_number: int | None = None,
+    total_tracks: int | None = None,
+    disc_number: int | None = None,
+    total_discs: int | None = None,
 ) -> bool:
-    """Grava título/artista/álbum/capa no MP3. Retorna False se não aplicável.
-
-    Nunca levanta exceção: metadados são um bônus, não devem derrubar um
-    download já concluído.
-    """
-    if path.suffix.lower() != ".mp3":
-        return False
+    """Grava todos os metadados disponíveis. False se formato/falha."""
+    suffix = path.suffix.lower()
     try:
-        from mutagen.id3 import APIC, ID3, TALB, TIT2, TPE1  # type: ignore[import-untyped]
-        from mutagen.mp3 import MP3
-    except Exception:
-        return False
-    try:
-        try:
-            audio = MP3(path, ID3=ID3)
-            tags = audio.tags
-            if tags is None:
-                audio.add_tags()
-                tags = audio.tags
-        except Exception:
-            audio = MP3(path)
-            audio.add_tags()
-            tags = audio.tags
-        if tags is None:
-            return False
-        if song.title:
-            tags.add(TIT2(encoding=3, text=song.title))
-        if song.artist:
-            tags.add(TPE1(encoding=3, text=song.artist))
-        if song.album:
-            tags.add(TALB(encoding=3, text=song.album))
-        if cover_bytes:
-            tags.add(
-                APIC(
-                    encoding=3,
-                    mime="image/jpeg",
-                    type=3,
-                    desc="Cover",
-                    data=cover_bytes,
-                )
+        if suffix == ".mp3":
+            return _embed_id3(
+                path, song, cover_bytes, track_number, total_tracks, disc_number, total_discs
             )
-        audio.save()
-        return True
+        if suffix in {".flac", ".ogg", ".opus"}:
+            return _embed_vorbis(
+                path, song, cover_bytes, track_number, total_tracks, disc_number, total_discs
+            )
+        if suffix in {".m4a", ".mp4", ".m4v", ".aac"}:
+            return _embed_mp4(
+                path, song, cover_bytes, track_number, total_tracks, disc_number, total_discs
+            )
     except Exception:
         return False
+    return False
 
 
-CoverFetcher = Callable[[str], bytes]
+def _effective_track(song: Song, track_number: int | None) -> tuple[int | None, int | None]:
+    number = track_number if track_number is not None else song.track_number
+    return number, song.total_tracks
+
+
+def _embed_id3(
+    path: Path,
+    song: Song,
+    cover_bytes: bytes | None,
+    track_number: int | None,
+    total_tracks: int | None,
+    disc_number: int | None,
+    total_discs: int | None,
+) -> bool:
+    from mutagen.id3 import (
+        APIC,
+        COMM,
+        ID3,
+        TALB,
+        TBPM,
+        TCOM,
+        TCON,
+        TDRC,
+        TIT2,
+        TLAN,
+        TPE1,
+        TPE2,
+        TPOS,
+        TPUB,
+        TRCK,
+        TSRC,
+        TXXX,
+        USLT,
+        WOAS,
+        ID3NoHeaderError,
+    )
+    from mutagen.mp3 import MP3
+
+    try:
+        audio = ID3(str(path))
+    except ID3NoHeaderError:
+        audio = ID3()
+    # Valida rapidamente que é MP3 de verdade (evita carimbar lixo).
+    MP3(path)
+
+    def set_text(frame: type, *values: object) -> None:
+        items: list[str] = []
+        for value in values:
+            items.extend(_texts(value))
+        if not items:
+            return
+        audio.delall(frame.__name__)
+        audio.add(frame(encoding=3, text=items))  # type: ignore[operator]
+
+    def set_single(frame: type, value: object) -> None:
+        items = _texts(value)
+        if items:
+            audio.delall(frame.__name__)
+            audio.add(frame(encoding=3, text=[items[0]]))  # type: ignore[operator]
+
+    artists = _artists(song)
+    set_text(TIT2, song.title)
+    set_text(TPE1, artists)
+    set_text(TPE2, _album_artists(song))
+    set_text(TALB, song.album)
+    set_text(TDRC, song.release_date)
+    number, total = _effective_track(song, track_number)
+    if track_number is not None and total_tracks is not None:
+        total = total_tracks
+    if number is not None:
+        set_single(TRCK, f"{number}/{total}" if total else str(number))
+    disc = disc_number if disc_number is not None else song.disc_number
+    discs = total_discs if total_discs is not None else song.total_discs
+    if disc is not None:
+        set_single(TPOS, f"{disc}/{discs}" if discs else str(disc))
+    set_text(TCON, song.genre)
+    set_text(TCOM, song.composer)
+    set_text(TPUB, song.publisher)
+    set_text(TSRC, song.isrc)
+    if song.bpm:
+        set_single(TBPM, str(song.bpm))
+    set_text(TLAN, song.language)
+
+    audio.delall("WOAS")
+    if song.page_url:
+        audio.add(WOAS(encoding=3, url=song.page_url))
+    if song.page_url:
+        audio.delall("COMM")
+        audio.add(COMM(encoding=3, lang="eng", desc="source", text=[song.page_url]))
+    if song.explicit is not None:
+        audio.delall("TXXX:EXPLICIT")
+        audio.add(TXXX(encoding=3, desc="EXPLICIT", text=["1" if song.explicit else "0"]))
+    if song.key:
+        audio.delall("TXXX:NCT_KEY")
+        audio.add(TXXX(encoding=3, desc="NCT_KEY", text=[song.key]))
+    if len(artists) > 1:
+        audio.delall("TXXX:ARTISTS")
+        audio.add(TXXX(encoding=3, desc="ARTISTS", text=artists))
+
+    lyrics = (song.lyrics or "").strip()
+    if lyrics:
+        audio.delall("USLT")
+        audio.add(USLT(encoding=3, lang=(song.language or "vie")[:3], desc="", text=lyrics))
+    if cover_bytes:
+        audio.delall("APIC")
+        audio.add(
+            APIC(
+                encoding=3,
+                mime=_image_mime(cover_bytes),
+                type=3,
+                desc="Cover",
+                data=cover_bytes,
+            )
+        )
+    # filename explícito: um ID3() recém-criado não tem nome associado.
+    audio.save(str(path), v2_version=3)
+    return True
+
+
+def _embed_vorbis(
+    path: Path,
+    song: Song,
+    cover_bytes: bytes | None,
+    track_number: int | None,
+    total_tracks: int | None,
+    disc_number: int | None,
+    total_discs: int | None,
+) -> bool:
+    from mutagen._file import File as MutagenFile
+    from mutagen.flac import Picture
+
+    audio = MutagenFile(str(path))
+    if audio is None:
+        return False
+    artists = _artists(song)
+    album_artists = _album_artists(song)
+    number, total = _effective_track(song, track_number)
+    if track_number is not None and total_tracks is not None:
+        total = total_tracks
+    disc = disc_number if disc_number is not None else song.disc_number
+    discs = total_discs if total_discs is not None else song.total_discs
+
+    def put(key: str, *values: object) -> None:
+        texts: list[str] = []
+        for value in values:
+            texts.extend(_texts(value))
+        if texts:
+            audio[key] = texts
+
+    put("artist", artists)
+    put("albumartist", album_artists)
+    put("title", song.title)
+    put("album", song.album)
+    put("date", song.release_date)
+    put("genre", song.genre)
+    put("composer", song.composer)
+    put("organization", song.publisher)
+    put("isrc", song.isrc)
+    put("language", song.language)
+    if song.bpm:
+        put("bpm", str(song.bpm))
+    if song.explicit is not None:
+        put("explicit", "1" if song.explicit else "0")
+    if number is not None:
+        put("tracknumber", str(number))
+    if total is not None:
+        put("tracktotal", str(total))
+    if disc is not None:
+        put("discnumber", str(disc))
+    if discs is not None:
+        put("disctotal", str(discs))
+    put("lyrics", song.lyrics)
+    put("comment", song.page_url)
+    put("description", song.page_url)
+    put("nct_key", song.key)
+
+    if cover_bytes and hasattr(audio, "add_picture"):
+        # Substitui capas pré-existentes (ex.: FLAC lossless do NCT já traz
+        # uma) em vez de anexar uma segunda imagem.
+        with suppress(Exception):
+            audio.clear_pictures()  # type: ignore[attr-defined]
+        picture = Picture()
+        picture.data = cover_bytes
+        picture.type = 3
+        picture.mime = _image_mime(cover_bytes)
+        picture.desc = "Cover"
+        with suppress(Exception):
+            audio.add_picture(picture)  # type: ignore[attr-defined]
+    audio.save()
+    return True
+
+
+def _embed_mp4(
+    path: Path,
+    song: Song,
+    cover_bytes: bytes | None,
+    track_number: int | None,
+    total_tracks: int | None,
+    disc_number: int | None,
+    total_discs: int | None,
+) -> bool:
+    from mutagen.mp4 import MP4, MP4Cover
+
+    audio = MP4(str(path))
+    tags = audio.tags if audio.tags is not None else {}
+    artists = _artists(song)
+    album_artists = _album_artists(song)
+    number, total = _effective_track(song, track_number)
+    if track_number is not None and total_tracks is not None:
+        total = total_tracks
+    disc = disc_number if disc_number is not None else song.disc_number
+    discs = total_discs if total_discs is not None else song.total_discs
+
+    def put(key: str, *values: object) -> None:
+        texts: list[str] = []
+        for value in values:
+            texts.extend(_texts(value))
+        if texts:
+            tags[key] = texts
+
+    put("\xa9nam", song.title)
+    put("\xa9ART", artists)
+    put("aART", album_artists)
+    put("\xa9alb", song.album)
+    put("\xa9gen", song.genre)
+    put("\xa9day", song.release_date)
+    put("\xa9wrt", song.composer)
+    put("©cmt", song.page_url)
+    put("©lyr", song.lyrics)
+    if number is not None:
+        tags["trkn"] = [(int(number), int(total) if total else 0)]
+    if disc is not None:
+        tags["disk"] = [(int(disc), int(discs) if discs else 0)]
+    if cover_bytes:
+        mime = _image_mime(cover_bytes)
+        fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
+        # WebP não é suportado pelo contêiner MP4: sem capa nesse caso.
+        if mime != "image/webp":
+            tags["covr"] = [MP4Cover(cover_bytes, imageformat=fmt)]
+    audio.tags = tags
+    audio.save()
+    return True

@@ -126,6 +126,96 @@ def _artist_name(data: dict[str, Any]) -> str:
     return ""
 
 
+def _artists_list(data: dict[str, Any]) -> list[str]:
+    """Lista de artistas participantes (campo ``artist`` do NCT ou split do nome)."""
+    for field in ("artist", "listArtist", "artists"):
+        value = data.get(field)
+        names: list[str] = []
+        if isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    name = _str_or_none(item.get("name") or item.get("artistName"))
+                    if name:
+                        names.append(name)
+                elif isinstance(item, str) and item.strip():
+                    names.append(item.strip())
+        elif isinstance(value, dict):
+            name = _str_or_none(value.get("name") or value.get("artistName"))
+            if name:
+                names.append(name)
+        if names:
+            return names
+    direct = _artist_name(data)
+    return [part.strip() for part in direct.split(",") if part.strip()] if direct else []
+
+
+def _album_artist(data: dict[str, Any], artists: list[str]) -> str:
+    album = data.get("album")
+    if isinstance(album, dict):
+        name = _str_or_none(album.get("artistName") or album.get("artist"))
+        if name:
+            return name
+        album_artists = album.get("artist")
+        if isinstance(album_artists, list):
+            for item in album_artists:
+                if isinstance(item, dict):
+                    name = _str_or_none(item.get("name"))
+                    if name:
+                        return name
+    return artists[0] if artists else ""
+
+
+def _publisher_name(data: dict[str, Any]) -> str:
+    direct = _str_or_none(data.get("publisher") or data.get("label"))
+    if direct:
+        return direct
+    provider = data.get("provider")
+    if isinstance(provider, dict):
+        return _str_or_none(provider.get("name")) or ""
+    return _str_or_none(provider) or ""
+
+
+def _composer_name(data: dict[str, Any]) -> str:
+    lowered = {str(key).lower(): value for key, value in data.items()}
+    for field in ("composer", "author", "writer", "lyricist", "sáng tác", "nhạc sĩ"):
+        value = _str_or_none(lowered.get(field))
+        if value:
+            return value
+    return ""
+
+
+def _normalize_release_date(value: Any) -> str | None:
+    """Normaliza dateRelease (ms epoch, segundos ou string) para YYYY-MM-DD."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        stamp = float(value) / 1000.0 if float(value) > 1e11 else float(value)
+        if stamp < 1e9:
+            return None
+        from datetime import datetime, timezone
+
+        return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%d")
+    text = _str_or_none(value)
+    if not text:
+        return None
+    if text.isdigit() and len(text) >= 10:
+        return _normalize_release_date(int(text))
+    match = re.search(r"(\d{4}-\d{2}-\d{2})", text)
+    if match:
+        return match.group(1)
+    return text if re.fullmatch(r"\d{4}", text) else None
+
+
+def _cover_url(data: dict[str, Any]) -> str | None:
+    """Capa em alta: thumbnail _300 vira _1000; senão bgImage (original)."""
+    image = _str_or_none(data.get("image") or data.get("imageShare") or data.get("cover"))
+    if image:
+        if "_300." in image:
+            return image.replace("_300.", "_1000.", 1)
+        return image
+    return _str_or_none(data.get("bgImage"))
+
+
 def _album_name(data: dict[str, Any]) -> str | None:
     for field in ("albumName", "album_title"):
         name = _str_or_none(data.get(field))
@@ -232,19 +322,26 @@ def _song_dicts(payload: Any) -> list[dict[str, Any]]:
 
 
 def _dict_to_song(data: dict[str, Any], page_url: str, source: str) -> Song:
+    artists = _artists_list(data)
+    explicit_value = data.get("explicit")
     return Song(
         key=str(data.get("key", "")),
         title=str(data.get("name") or data.get("title") or ""),
         artist=_artist_name(data),
         album=_album_name(data),
         duration_seconds=_as_int(data.get("duration")),
-        cover_url=_str_or_none(data.get("image") or data.get("imageShare") or data.get("cover")),
+        cover_url=_cover_url(data),
         page_url=page_url,
         genre=_str_or_none(data.get("genreName") or data.get("genre")),
-        release_date=_str_or_none(data.get("dateRelease")),
+        release_date=_normalize_release_date(data.get("dateRelease")),
         lyrics=_lyrics_from(data),
         streams=_parse_stream_options(data),
         extraction_source=source,
+        artists=artists,
+        album_artist=_album_artist(data, artists),
+        composer=_composer_name(data),
+        publisher=_publisher_name(data),
+        explicit=explicit_value if isinstance(explicit_value, bool) else None,
     )
 
 
@@ -310,6 +407,11 @@ class NctExtractor:
                 fallback.lyrics = fallback.lyrics or metadata_song.lyrics
                 fallback.cover_url = fallback.cover_url or metadata_song.cover_url
             return fallback
+        homepage_song = self._song_from_homepage(normalized.key)
+        if homepage_song is not None and homepage_song.streams:
+            if metadata_song is not None and metadata_song.lyrics and not homepage_song.lyrics:
+                homepage_song.lyrics = metadata_song.lyrics
+            return homepage_song
         if metadata_song is not None and metadata_song.title:
             return metadata_song  # metadados ok, mas sem stream (info ainda útil)
         if "Unavailable content" in soup.get_text():
@@ -318,6 +420,22 @@ class NctExtractor:
             "Não foi possível extrair o stream desta página. O site pode ter "
             "mudado o formato; verifique com 'info --json' e a URL direta."
         )
+
+    def _song_from_homepage(self, key: str) -> Song | None:
+        """Fallback resiliente: a discovery SSR traz dicts completos (com
+        streams) das músicas em tendência. Usado quando a página de detalhe
+        vem truncada/indisponível, mas a música está na homepage."""
+        try:
+            html = self._client.get_text("https://www.nhaccuatui.com/")
+        except NhacCuaTuiError:
+            return None
+        payload = parse_nuxt_data(html)
+        if payload is None:
+            return None
+        for candidate in _song_dicts(payload):
+            if str(candidate.get("key")) == key and _parse_stream_options(candidate):
+                return _dict_to_song(candidate, canonical_song_url(key), "homepage-payload")
+        return None
 
     # -- playlist/álbum/chart ----------------------------------------------
     def get_playlist(self, normalized: NormalizedURL) -> PlaylistInfo:
@@ -579,9 +697,15 @@ class NctExtractor:
                 if not isinstance(entry, dict) or entry.get("@type") not in wanted_types:
                     continue
                 url = None
-                for field in ("contentUrl", "embedUrl", "url", "encodingUrl"):
+                # Só URLs com extensão de mídia: o campo "url" do JSON-LD é
+                # normalmente a URL da própria página (não o áudio).
+                for field in ("contentUrl", "encodingUrl", "embedUrl", "url"):
                     value = entry.get(field)
-                    if isinstance(value, str) and value.strip():
+                    if isinstance(value, str) and re.search(
+                        r"\.(mp3|m4a|aac|ogg|opus|flac|mp4|m4v|webm|m3u8)(\?|$)",
+                        value.strip(),
+                        re.IGNORECASE,
+                    ):
                         url = value.strip()
                         break
                 meta["title"] = str(entry.get("name") or "")

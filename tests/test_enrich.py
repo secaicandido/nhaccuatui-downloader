@@ -1,0 +1,197 @@
+"""Enriquecimento fill-only-missing com fetch_json fake (sem rede)."""
+
+from nhaccuatui_downloader.enrich import ENRICH_USER_AGENT, EnrichmentService
+from nhaccuatui_downloader.models import Song
+
+
+def base_song(**overrides) -> Song:
+    values = dict(
+        key="KEY1234567",
+        title="Bài Hát Mẫu",
+        artist="Nghệ Sĩ Mẫu",
+        artists=["Nghệ Sĩ Mẫu"],
+        album="Album Mẫu",
+        album_artist="Nghệ Sĩ Mẫu",
+        duration_seconds=200,
+        page_url="https://www.nhaccuatui.com/song/KEY1234567",
+        genre="Nhạc Trẻ",
+        cover_url="https://image-cdn.nct.vn/song/fake_1000.jpg",
+    )
+    values.update(overrides)
+    return Song(**values)
+
+
+def deezer_fetch(calls: list[str]):
+    def fetch(url: str, headers=None):
+        calls.append(url)
+        if "api.deezer.com/search" in url:
+            return {
+                "data": [
+                    {
+                        "id": 111,
+                        "title": "Bài Hát Mẫu",
+                        "duration": 201,
+                        "artist": {"name": "Nghệ Sĩ Mẫu"},
+                        "album": {"id": 222, "title": "Album Mẫu"},
+                    },
+                    {
+                        "id": 999,
+                        "title": "Outra Coisa",
+                        "duration": 180,
+                        "artist": {"name": "Outro"},
+                        "album": {"id": 333, "title": "Outro Álbum"},
+                    },
+                ]
+            }
+        if "api.deezer.com/track/111" in url:
+            return {
+                "id": 111,
+                "title": "Bài Hát Mẫu",
+                "duration": 201,
+                "isrc": "VNDEEZER12345",
+                "bpm": 118,
+                "explicit_lyrics": True,
+                "track_position": 4,
+                "disk_number": 1,
+                "release_date": "2026-02-28",
+                "contributors": [
+                    {"name": "Nghệ Sĩ Mẫu", "role": "Main"},
+                    {"name": "Compositor DZ", "role": "Composer"},
+                ],
+                "album": {"id": 222, "title": "Album Mẫu"},
+            }
+        if "api.deezer.com/album/222" in url:
+            return {
+                "id": 222,
+                "title": "Album Mẫu",
+                "label": "DZ Label",
+                "cover_xl": "https://e-cdns-images.dzcdn.net/cover/1000.jpg",
+                "nb_tracks": 9,
+                "genres": {"data": [{"name": "Pop"}]},
+                "contributors": [{"name": "Nghệ Sĩ Mẫu", "role": "Main"}],
+            }
+        return {}
+
+    return fetch
+
+
+def test_enrich_fills_missing_from_deezer_without_overwriting():
+    calls: list[str] = []
+    service = EnrichmentService(deezer_fetch(calls))
+    enriched = service.enrich(base_song(album=None, genre=None, cover_url=None))
+    # campos do NCT preservados...
+    assert enriched.title == "Bài Hát Mẫu"
+    assert enriched.artist == "Nghệ Sĩ Mẫu"
+    # ...e faltantes preenchidos
+    assert enriched.album == "Album Mẫu"
+    assert enriched.genre == "Pop"
+    assert enriched.composer == "Compositor DZ"
+    assert enriched.isrc == "VNDEEZER12345"
+    assert enriched.bpm == 118
+    assert enriched.explicit is True
+    assert enriched.track_number == 4
+    assert enriched.total_tracks == 9
+    assert enriched.disc_number == 1
+    assert enriched.total_discs == 1
+    assert enriched.publisher == "DZ Label"
+    assert enriched.cover_url == "https://e-cdns-images.dzcdn.net/cover/1000.jpg"
+    assert enriched.release_date == "2026-02-28"
+
+
+def test_enrich_guard_rejects_wrong_match():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com/search" in url:
+            return {
+                "data": [
+                    {
+                        "id": 1,
+                        "title": "Totalmente Outra",
+                        "duration": 200,
+                        "artist": {"name": "Alguém"},
+                        "album": {"id": 2, "title": "X"},
+                    }
+                ]
+            }
+        if "lrclib" in url:
+            return {}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(album=None, genre=None))
+    assert enriched.album is None
+    assert enriched.isrc is None
+    assert enriched.composer == ""
+
+
+def test_enrich_musicbrainz_composer_and_lrclib_lyrics():
+    calls: list[tuple[str, dict | None]] = []
+
+    def fetch(url: str, headers=None):
+        calls.append((url, headers))
+        if "api.deezer.com" in url:
+            return {"data": []} if "search" in url else {}
+        if "itunes.apple.com" in url:
+            return {"results": []}
+        if "musicbrainz.org/ws/2/recording/?" in url:
+            return {"recordings": [{"id": "mb1", "title": "Bài Hát Mẫu", "length": 200000}]}
+        if "musicbrainz.org/ws/2/recording/mb1" in url:
+            return {"relations": [{"work": {"id": "w1"}}]}
+        if "musicbrainz.org/ws/2/work/w1" in url:
+            return {
+                "relations": [
+                    {"type": "composer", "artist": {"name": "Compositor MB"}},
+                    {"type": "performer", "artist": {"name": "Não entra"}},
+                ]
+            }
+        if "lrclib.net/api/get" in url:
+            return {"plainLyrics": "Letra via LRCLIB\nsegunda linha"}
+        return {}
+
+    service = EnrichmentService(fetch)
+    song = base_song(genre="Nhạc Trẻ", cover_url="https://image-cdn.nct.vn/x.jpg", track_number=1)
+    enriched = service.enrich(song)
+    assert enriched.composer == "Compositor MB"
+    assert enriched.lyrics == "Letra via LRCLIB\nsegunda linha"
+    mb_calls = [h for u, h in calls if "musicbrainz.org" in u]
+    assert mb_calls and all(h and h.get("User-Agent") == ENRICH_USER_AGENT for h in mb_calls)
+
+    # cache: segunda chamada com a mesma música não refaz MusicBrainz
+    before = len(calls)
+    service.enrich(song)
+    assert all("musicbrainz" not in u for u, _ in calls[before:])
+
+
+def test_enrich_itunes_fallback_artwork_upgrade():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com" in url:
+            return {"data": []} if "search" in url else {}
+        if "itunes.apple.com" in url:
+            return {
+                "results": [
+                    {
+                        "trackName": "Bài Hát Mẫu",
+                        "artistName": "Nghệ Sĩ Mẫu",
+                        "collectionName": "Album iTunes",
+                        "primaryGenreName": "V-Pop",
+                        "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg",
+                        "trackNumber": 7,
+                        "trackCount": 12,
+                        "discNumber": 1,
+                        "discCount": 1,
+                        "releaseDate": "2026-01-15T08:00:00Z",
+                        "trackTimeMillis": 200000,
+                        "trackExplicitness": "notExplicit",
+                    }
+                ]
+            }
+        if "lrclib" in url or "musicbrainz" in url:
+            return {}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(album=None, genre=None, cover_url=None))
+    assert enriched.album == "Album iTunes"
+    assert enriched.genre == "V-Pop"
+    assert enriched.track_number == 7
+    assert enriched.total_tracks == 12
+    assert enriched.cover_url == "https://is1-ssl.mzstatic.com/image/thumb/Music/1000x1000bb.jpg"
+    assert enriched.release_date == "2026-01-15"
+    assert enriched.explicit is False

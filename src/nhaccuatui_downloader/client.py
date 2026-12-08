@@ -24,6 +24,16 @@ from .exceptions import (
 )
 from .urls import is_allowed_media_url, is_allowed_page_host
 
+# Fontes públicas de enriquecimento de metadados (sem chave de API).
+_EXTERNAL_JSON_HOSTS = {
+    "api.deezer.com",
+    "itunes.apple.com",
+    "lrclib.net",
+    "musicbrainz.org",
+}
+# CDNs de capas das fontes acima + CDN do NCT.
+_COVER_HOST_SUFFIXES = (".dzcdn.net", ".mzstatic.com", ".scdn.co")
+
 
 class NctClient:
     """Cliente HTTP reutilizável. Use como context manager."""
@@ -41,12 +51,14 @@ class NctClient:
         }
         if self.settings.cookie:
             headers["Cookie"] = self.settings.cookie
+        self._transport = transport
         self._client = httpx.Client(
             headers=headers,
             timeout=self.settings.timeout,
             follow_redirects=True,
             transport=transport,
         )
+        self._external_client: httpx.Client | None = None
 
     def __enter__(self) -> NctClient:
         return self
@@ -56,6 +68,8 @@ class NctClient:
 
     def close(self) -> None:
         self._client.close()
+        if self._external_client is not None:
+            self._external_client.close()
 
     # -- páginas (HTML) -------------------------------------------------
     def get_text(self, url: str) -> str:
@@ -96,16 +110,55 @@ class NctClient:
             return response.text
         raise NhacCuaTuiError(f"Falha de rede ao acessar {url}: {last_exc}")  # pragma: no cover
 
+    def get_json_external(self, url: str, headers: dict[str, str] | None = None):
+        """GET JSON em fontes de metadados, com cliente **sem cookie do NCT**.
+
+        Allowlist estrita: api.deezer.com, itunes.apple.com, lrclib.net e
+        musicbrainz.org (HTTPS). A sessão do usuário nunca vaza para elas.
+        """
+        parts = urlsplit(url)
+        if parts.scheme != "https" or parts.hostname not in _EXTERNAL_JSON_HOSTS:
+            raise InvalidURLError(
+                f"Host externo não permitido para JSON: {parts.hostname!r}. "
+                f"Permitidos: {sorted(_EXTERNAL_JSON_HOSTS)}."
+            )
+        try:
+            response = self._get_external_client().get(url, headers=headers or {})
+            response.raise_for_status()
+            return response.json()
+        except httpx.HTTPError as exc:
+            raise NhacCuaTuiError(f"Falha ao consultar {parts.hostname}: {exc}") from exc
+        except ValueError as exc:
+            raise NhacCuaTuiError(f"Resposta JSON inválida de {parts.hostname}.") from exc
+
     def get_bytes(self, url: str) -> bytes:
         """Baixa bytes pequenos (ex.: capa). Streams grandes usam :meth:`stream`."""
-        if not is_allowed_media_url(url) and not is_allowed_page_host(urlsplit(url).hostname):
-            raise InvalidURLError(f"URL de mídia não permitida: {urlsplit(url).hostname!r}")
+        host = (urlsplit(url).hostname or "").lower()
+        is_cover_host = any(host.endswith(suffix) for suffix in _COVER_HOST_SUFFIXES)
+        if not is_allowed_media_url(url) and not is_allowed_page_host(host) and not is_cover_host:
+            raise InvalidURLError(f"URL de mídia não permitida: {host!r}")
+        http_client = (
+            self._get_external_client()
+            if is_cover_host and not (is_allowed_media_url(url) or is_allowed_page_host(host))
+            else self._client
+        )
         try:
-            response = self._client.get(url)
+            response = http_client.get(url)
             response.raise_for_status()
             return response.content
         except httpx.HTTPError as exc:
-            raise NhacCuaTuiError(f"Falha ao baixar {urlsplit(url).hostname}: {exc}") from exc
+            raise NhacCuaTuiError(f"Falha ao baixar {host}: {exc}") from exc
+
+    def _get_external_client(self) -> httpx.Client:
+        """Cliente sem cookie do NCT (fontes externas e capas de terceiros)."""
+        if self._external_client is None:
+            self._external_client = httpx.Client(
+                headers={"User-Agent": self.settings.user_agent},
+                timeout=self.settings.timeout,
+                follow_redirects=True,
+                transport=self._transport,
+            )
+        return self._external_client
 
     # -- streams (download grande, com progresso e Range) ---------------
     @contextmanager

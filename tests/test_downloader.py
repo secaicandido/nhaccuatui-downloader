@@ -14,7 +14,7 @@ CONTENT = b"0123456789ABCDEF"
 def media_handler_factory(seen_ranges: list[str] | None = None):
     def handler(request: httpx.Request) -> httpx.Response:
         range_header = request.headers.get("range", "")
-        if seen_ranges is not None:
+        if seen_ranges is not None and "stream.nct.vn" in str(request.url):
             seen_ranges.append(range_header)
         if range_header.startswith("bytes="):
             start = int(range_header.removeprefix("bytes=").split("-", 1)[0])
@@ -138,6 +138,79 @@ def test_normalize_input_integrates_with_downloader(downloader):
     _dl, _tmp = downloader
     normalized = normalize_input("https://www.nhaccuatui.com/song/FAKEKEY1234")
     assert normalized.kind == "song"
+
+
+def _minimal_mp3() -> bytes:
+    frame = b"\xff\xfb\x90\x00" + b"\x00" * 413
+    return frame * 10
+
+
+def test_download_embeds_all_metadata_by_default(tmp_path: Path):
+    from mutagen.id3 import ID3
+
+    mp3_bytes = _minimal_mp3()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host in {
+            "api.deezer.com",
+            "itunes.apple.com",
+            "lrclib.net",
+            "musicbrainz.org",
+        }:
+            return httpx.Response(404, json={})
+        if "image-cdn.nct.vn" in str(request.url):
+            return httpx.Response(200, content=b"\xff\xd8\xff\xe0fakejpeg")
+        return httpx.Response(
+            200, content=mp3_bytes, headers={"Content-Length": str(len(mp3_bytes))}
+        )
+
+    song = make_song()
+    song.album = "Album Mẫu"
+    song.genre = "Nhạc Trẻ"
+    song.release_date = "2026-02-28"
+    song.lyrics = "Lời bài hát mẫu"
+    song.artists = ["Nghệ Sĩ Mẫu"]
+    song.cover_url = "https://image-cdn.nct.vn/song/fake_1000.jpg"
+    client = make_client(handler)
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": song}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    tags = ID3(str(result.path))
+    assert str(tags["TIT2"].text[0]) == "Bài Hát Mẫu"
+    assert str(tags["TALB"].text[0]) == "Album Mẫu"
+    assert str(tags["TCON"].text[0]) == "Nhạc Trẻ"
+    assert str(tags["TDRC"].text[0]) == "2026-02-28"
+    assert any(k.startswith("APIC") for k in tags)
+    assert any(k.startswith("USLT") for k in tags)
+
+
+def test_html_response_is_not_saved_as_audio(tmp_path: Path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host in {
+            "api.deezer.com",
+            "itunes.apple.com",
+            "lrclib.net",
+            "musicbrainz.org",
+        }:
+            return httpx.Response(404, json={})
+        return httpx.Response(
+            200, text="<html>erro</html>", headers={"Content-Type": "text/html; charset=utf-8"}
+        )
+
+    client = make_client(handler)
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": make_song()}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, enrich=False),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "failed"
+    assert "HTML" in (result.error or "")
+    assert not list(tmp_path.glob("*.mp3"))
 
 
 def test_download_saves_lyrics_sidecar(tmp_path: Path):
