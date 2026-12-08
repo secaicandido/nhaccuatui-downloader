@@ -180,6 +180,15 @@ class _SearchGraphClient:
                     "name": "Faixa Um",
                     "artistName": "Artista Um",
                     "duration": 200,
+                    "image": "https://image-cdn.nct.vn/song/um_300.jpg",
+                }
+            ],
+            "artists": [
+                {
+                    "key": "2408090",
+                    "name": "Museu de Ciències",
+                    "image": "https://image-cdn.nct.vn/singer/museu_300.jpg",
+                    "totalSong": 42,
                 }
             ],
             "albums": [
@@ -214,6 +223,10 @@ class _SearchGraphClient:
 def test_search_all_typed_results():
     outcome = NctExtractor(_SearchGraphClient()).search_all("Museu", limit=10)  # type: ignore[arg-type]
     assert [s.key for s in outcome.songs] == ["SONGKEY0001"]
+    assert outcome.songs[0].image_url == "https://image-cdn.nct.vn/song/um_300.jpg"
+    assert outcome.artists[0].name == "Museu de Ciències"
+    assert outcome.artists[0].total_songs == 42
+    assert outcome.artists[0].image_url == "https://image-cdn.nct.vn/singer/museu_300.jpg"
     assert [a.key for a in outcome.albums] == ["ALBUMKEY777", "ALBUMEMPLAY1"]
     album = outcome.albums[0]
     assert album.kind == "album"

@@ -21,7 +21,7 @@ from .exceptions import NhacCuaTuiError
 from .extractor import select_stream
 from .models import SongRef, StreamOption
 from .urls import NormalizedURL, canonical_song_url, normalize_input
-from .utils import sanitize_filename
+from .utils import sanitize_filename, thumbnail_url
 
 QUALITY_LABELS = {
     "128": "128 kbps",
@@ -49,6 +49,7 @@ class ListingEntry:
     quality: str | None = None
     url: str | None = None
     file_size: int | None = None
+    image_url: str | None = None  # thumbnail (_300) da capa da faixa
     error: str | None = None
 
     @property
@@ -149,6 +150,7 @@ def resolve_listing(
                 quality=stream.quality,
                 url=stream.url,
                 file_size=stream.file_size,
+                image_url=thumbnail_url(song.cover_url),
             )
         )
     return Listing(

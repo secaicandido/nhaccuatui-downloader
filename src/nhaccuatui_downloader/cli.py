@@ -817,6 +817,9 @@ def web(
     # O uvicorn trata o erro de bind internamente (log + exit); verificamos
     # a porta nós mesmos para dar uma mensagem clara em português.
     with socket.socket() as probe:
+        # SO_REUSEADDR: sem isto, um TIME_WAIT de um arranque anterior faz
+        # a sonda falhar mesmo com a porta livre (falso positivo).
+        probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             probe.bind((host, port))
         except OSError as exc:

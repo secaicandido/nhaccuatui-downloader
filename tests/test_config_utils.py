@@ -7,6 +7,7 @@ from nhaccuatui_downloader.utils import (
     parse_iso8601_duration,
     render_output_template,
     sanitize_filename,
+    thumbnail_url,
 )
 
 
@@ -231,6 +232,17 @@ def test_embed_metadata_never_raises(tmp_path):
     garbage = tmp_path / "x.mp3"
     garbage.write_bytes(b"isto nao e um mp3")
     assert embed_metadata(garbage, song) is False
+
+
+def test_thumbnail_url():
+    assert thumbnail_url("https://image-cdn.nct.vn/song/x_1000.jpg") == (
+        "https://image-cdn.nct.vn/song/x_300.jpg"
+    )
+    assert thumbnail_url("https://image-cdn.nct.vn/song/x_300.jpg") == (
+        "https://image-cdn.nct.vn/song/x_300.jpg"
+    )
+    assert thumbnail_url("https://example.com/plain.jpg") == "https://example.com/plain.jpg"
+    assert thumbnail_url(None) is None
 
 
 def test_infer_extension_and_duration_helpers():
