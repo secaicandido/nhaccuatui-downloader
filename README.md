@@ -36,7 +36,7 @@ python main.py download <URL>    # também funciona, com a venv ativada
 
 Interface local (FastAPI + frontend sem build) com o fluxo completo:
 
-- **Pesquisar** músicas e clicar para preencher a URL;
+- **Pesquisar por tipo** — faixas 🎵, álbuns 📀 e playlists 📂 da plataforma (seletor Tudo/Faixas/Álbuns/Playlists, resultados agrupados e clicáveis para preview/download);
 - **👁 Ver lista** antes de baixar — preview com duração, qualidade e tamanho por faixa (música/playlist/álbum/chart);
 - **💾 Baixar** com qualidade (best/128/320/lossless), metadados+enriquecimento ligados por padrão, letra, workers/pausa e subpasta opcional — **progresso ao vivo** (barra + ficheiro atual via SSE), **cancelar** e histórico de jobs;
 - **Ficheiros resultantes** com link de download direto, **📋 Copiar links** e **📄 TXT para IDM**;
@@ -135,8 +135,10 @@ nhaccuatui-downloader download --from-file examples/urls.txt
 nhaccuatui-downloader info <URL>
 nhaccuatui-downloader info <URL> --json | jq .title
 
-# Buscar no site
+# Buscar no site (faixas por padrão; álbuns/playlists com --type)
 nhaccuatui-downloader search "để dành cho em" --limit 5
+nhaccuatui-downloader search "Museu" --type all
+nhaccuatui-downloader search "Museu" --type album --json
 ```
 
 ### Opções de `download`

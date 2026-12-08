@@ -75,6 +75,10 @@ summary { cursor: pointer; color: var(--muted); margin-top: .8rem; }
 }
 .search-results li button:hover { color: var(--accent); }
 .search-results .meta { color: var(--muted); font-size: .85rem; }
+.search-section {
+  color: var(--accent); font-weight: 700; font-size: .82rem; text-transform: uppercase;
+  letter-spacing: .06em; padding: .7rem .3rem .25rem;
+}
 
 fieldset.options {
   border: 1px solid var(--border); border-radius: 10px; margin-top: 1rem;

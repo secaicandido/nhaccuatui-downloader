@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 
 from .models import Song
 
-ENRICH_USER_AGENT = "nhaccuatui-downloader/0.4.2 (local CLI; python-httpx)"
+ENRICH_USER_AGENT = "nhaccuatui-downloader/0.5.0 (local CLI; python-httpx)"
 FetchJson = Callable[..., Any]
 
 _COMPOSER_ROLES = {"composer", "author", "writer", "lyricist"}

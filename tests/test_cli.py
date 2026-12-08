@@ -76,6 +76,59 @@ def test_search_json(patched_client):
     assert {item["key"] for item in data} == {"FAKEKEY1234", "RELKEY00001"}
 
 
+def test_search_type_album_and_all_json(monkeypatch: pytest.MonkeyPatch):
+    import httpx
+    from conftest import fixture_router, make_client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v3/search/all":
+            return httpx.Response(
+                200,
+                json={
+                    "code": 0,
+                    "data": {
+                        "songs": [
+                            {
+                                "key": "FAKEKEY1234",
+                                "name": "Bài Hát Mẫu",
+                                "artistName": "Nghệ Sĩ Mẫu",
+                                "duration": 200,
+                            }
+                        ],
+                        "albums": [
+                            {
+                                "key": "ALBUMKEY777",
+                                "name": "Museu",
+                                "artistName": "Trono Oficial",
+                                "totalSongs": 10,
+                                "isAlbum": True,
+                            }
+                        ],
+                        "playlists": [
+                            {"key": "PLAYKEY9999", "name": "Mix Manhã", "totalSongs": 12}
+                        ],
+                    },
+                },
+            )
+        return fixture_router(request)
+
+    monkeypatch.setattr(
+        "nhaccuatui_downloader.cli._build_client",
+        lambda settings: make_client(handler),
+    )
+    albums = runner.invoke(app, ["search", "Museu", "--type", "album"])
+    assert albums.exit_code == 0, albums.output
+    assert "Álbuns" in albums.output
+    assert "ALBU" in albums.output  # URL pode ser truncada pela largura da tabela
+
+    all_json = runner.invoke(app, ["search", "Museu", "--type", "all", "--json"])
+    assert all_json.exit_code == 0, all_json.output
+    data = json.loads(all_json.output)
+    assert data["albums"][0]["key"] == "ALBUMKEY777"
+    assert data["playlists"][0]["key"] == "PLAYKEY9999"
+    assert data["songs"][0]["key"] == "FAKEKEY1234"
+
+
 def test_download_rejects_foreign_host():
     result = runner.invoke(app, ["download", "https://example.com/song/FAKEKEY1234"])
     assert result.exit_code == 1

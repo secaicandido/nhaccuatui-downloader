@@ -114,12 +114,31 @@ class NctClient:
         raise NhacCuaTuiError(f"Falha de rede ao acessar {url}: {last_exc}")  # pragma: no cover
 
     def get_graph_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
-        """GET na Graph API do NCT (mesma base que o site usa no browser).
+        """GET na Graph API do NCT (ver _graph_request)."""
+        return self._graph_request("GET", path, params)
+
+    def post_graph_json(
+        self,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """POST na Graph API do NCT (ex.: /api/v3/search/all)."""
+        return self._graph_request("POST", path, params, body)
+
+    def _graph_request(
+        self,
+        method: str,
+        path: str,
+        params: Mapping[str, Any] | None = None,
+        body: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Pedido à Graph API (mesma base que o site usa no browser).
 
         Os cabeçalhos espelham o interceptor web do NCT (device-id, tempo,
-        idioma, os=web). Não é enviada assinatura X-sign: estes endpoints
-        de leitura respondem a pedidos com os headers acima. Devolve o
-        campo ``data`` do envelope ``{code, data}``.
+        idioma, os=web) e é adicionado ``timestamp`` aos parâmetros. Não é
+        enviada assinatura X-sign: estes endpoints respondem aos headers
+        acima. Devolve o campo ``data`` do envelope ``{code, data}``.
         """
         if not path.startswith("/api/") or "://" in path:
             raise InvalidURLError(f"Caminho Graph inválido: {path!r}")
@@ -137,7 +156,10 @@ class NctClient:
             "X-nct-version": "1",
         }
         try:
-            response = self._client.get(url, headers=headers)
+            if method == "POST":
+                response = self._client.post(url, json=dict(body or {}), headers=headers)
+            else:
+                response = self._client.get(url, headers=headers)
             response.raise_for_status()
             payload = response.json()
         except httpx.HTTPError as exc:

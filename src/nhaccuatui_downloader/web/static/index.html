@@ -25,7 +25,15 @@
     <form id="searchForm" class="row" role="search">
       <label class="grow">
         <span class="sr-only">Pesquisar música</span>
-        <input id="searchInput" type="search" placeholder="🔎 Pesquisar música ou artista…" autocomplete="off">
+        <input id="searchInput" type="search" placeholder="🔎 Pesquisar música, álbum ou playlist…" autocomplete="off">
+      </label>
+      <label>Tipo
+        <select id="searchType" aria-label="Tipo de pesquisa">
+          <option value="all" selected>Tudo</option>
+          <option value="song">🎵 Faixas</option>
+          <option value="album">📀 Álbuns</option>
+          <option value="playlist">📂 Playlists</option>
+        </select>
       </label>
       <button type="submit" class="btn btn-secondary">Pesquisar</button>
     </form>

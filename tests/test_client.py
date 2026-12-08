@@ -88,6 +88,25 @@ def test_get_graph_json_envelope_and_headers():
     assert "timestamp" in seen["query"]
 
 
+def test_post_graph_json_sends_body_and_returns_data():
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["body"] = request.content.decode()
+        seen["has_timestamp"] = "timestamp" in request.url.params
+        return httpx.Response(200, json={"code": 0, "data": {"songs": []}})
+
+    client = make_client(handler)
+    data = client.post_graph_json(
+        "/api/v3/search/all", {"keyword": "Museu", "correct": "true"}, {"keyword": "Museu"}
+    )
+    assert data == {"songs": []}
+    assert seen["method"] == "POST"
+    assert '"Museu"' in seen["body"]
+    assert seen["has_timestamp"] is True
+
+
 def test_get_graph_json_error_envelope_and_bad_path():
     client = make_client(lambda req: httpx.Response(200, json={"code": -1121, "msg": "bad params"}))
     with pytest.raises(InvalidURLError):

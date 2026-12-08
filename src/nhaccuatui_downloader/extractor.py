@@ -31,6 +31,8 @@ from .exceptions import (
 from .models import (
     ChartInfo,
     PlaylistInfo,
+    SearchCollectionResult,
+    SearchOutcome,
     SearchResult,
     Song,
     SongRef,
@@ -38,7 +40,7 @@ from .models import (
     bitrate_of,
 )
 from .nuxt import iter_nodes, parse_nuxt_data
-from .urls import NormalizedURL, canonical_song_url, key_from_href
+from .urls import NormalizedURL, canonical_song_url, canonical_url, key_from_href
 from .utils import parse_iso8601_duration
 
 _MEDIA_URL_RE = re.compile(
@@ -687,6 +689,94 @@ class NctExtractor:
         raise ExtractionError(
             "A busca não retornou músicas (o site pode exigir JavaScript para "
             f"buscar).{detail} Tente buscar no site e usar a URL direta da música."
+        )
+
+    def search_all(self, query: str, limit: int = 10) -> SearchOutcome:
+        """Pesquisa tipada (faixas + álbuns + playlists) via Graph API.
+
+        Usa POST /api/v3/search/all (o mesmo da pesquisa do site). Se a
+        Graph falhar, recua para a pesquisa SSR de faixas existente.
+        """
+        outcome = SearchOutcome()
+        poster = getattr(self._client, "post_graph_json", None)
+        data: Any = None
+        if callable(poster):
+            try:
+                data = poster(
+                    "/api/v3/search/all",
+                    {"keyword": query, "correct": "true"},
+                    {"keyword": query, "correct": True},
+                )
+            except NhacCuaTuiError:
+                data = None
+        if isinstance(data, dict):
+            seen_songs: set[str] = set()
+            for entry in data.get("songs") or []:
+                if _is_song_dict(entry):
+                    key = str(entry["key"])
+                    if key not in seen_songs:
+                        seen_songs.add(key)
+                        outcome.songs.append(
+                            SearchResult(
+                                key=key,
+                                title=str(entry.get("name") or key),
+                                url=canonical_song_url(key),
+                                artist=_artist_name(entry) or None,
+                                duration_seconds=_as_int(entry.get("duration")),
+                            )
+                        )
+            seen_collections: set[tuple[str, str]] = set()
+            for field, kind in (("albums", "album"), ("playlists", "playlist")):
+                for entry in data.get(field) or []:
+                    result = self._collection_search_result(entry, kind)
+                    if result is None:
+                        continue
+                    # Um item marcado isAlbum na lista de playlists vai para álbuns.
+                    if (
+                        result.kind == "playlist"
+                        and isinstance(entry, dict)
+                        and entry.get("isAlbum")
+                    ):
+                        result = self._collection_search_result(entry, "album") or result
+                    identity = (result.kind, result.key)
+                    if identity not in seen_collections:
+                        seen_collections.add(identity)
+                        target = outcome.albums if result.kind == "album" else outcome.playlists
+                        target.append(result)
+            outcome.songs = outcome.songs[:limit]
+            outcome.albums = outcome.albums[:limit]
+            outcome.playlists = outcome.playlists[:limit]
+            return outcome
+        outcome.songs = self.search(query, limit=limit)
+        return outcome
+
+    @staticmethod
+    def _collection_search_result(entry: Any, kind: str) -> SearchCollectionResult | None:
+        if not isinstance(entry, dict):
+            return None
+        key = _str_or_none(entry.get("key"))
+        title = _str_or_none(entry.get("name") or entry.get("title"))
+        if not key or not title:
+            return None
+        artist = _artist_name(entry)
+        if not artist:
+            # Formato real: "Artist: Nome, Outro<br>bio..." — parar na 1ª tag.
+            match = re.match(
+                r"\s*Artist:\s*([^<]+)", str(entry.get("description") or ""), re.IGNORECASE
+            )
+            if match:
+                artist = re.sub(r"\s+", " ", match.group(1)).strip()
+        total = _as_int(entry.get("totalSongs") or entry.get("totalSong"))
+        if total is None and isinstance(entry.get("listSong"), list):
+            total = len(entry["listSong"])
+        return SearchCollectionResult(
+            kind=kind,
+            key=key,
+            title=title,
+            url=canonical_url(kind, key),
+            artist=artist,
+            image_url=_cover_url(entry),
+            total_songs=total,
         )
 
     # -- fallbacks ----------------------------------------------------------
