@@ -17,6 +17,18 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
   removidos os hardcodes em `__init__.py`/`enrich.py`; badge de CI e URLs
   públicas do README/`pyproject.toml` corrigidos.
 
+## [0.7.1] - 2026-12-08
+
+### Corrigido (auditoria de metadados contra o padrão do companion)
+
+- Álbum, posição no álbum/disco, artista-do-álbum, label e capa externos só
+  entram quando o álbum da fonte confere fortemente com o álbum conhecido
+  do NCT — sem álbum conhecido, esses campos ficam ausentes em vez de
+  importados de uma compilação/lançamento errado (ex.: “Most Wanted, Vol. 2”
+  em vez da banda sonora certa). Campos da faixa (compositor, ISRC, BPM,
+  explicit, letra, data oficial) mantêm o match estrito título/artista/duração.
+- MusicBrainz com retry (3 tentativas) em 503 transitórios.
+
 ## [0.7.0] - 2026-12-08
 
 ### Corrigido (metadados, padrão companion do spotify-downloader)

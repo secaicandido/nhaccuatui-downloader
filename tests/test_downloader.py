@@ -396,7 +396,9 @@ def test_playlist_delay_between_sequential_items(tmp_path: Path, monkeypatch: py
         DownloadOptions(output_dir=tmp_path, retries=0, delay_seconds=2.5),
     )
     dl.download_url("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
-    assert sleeps == [2.5, 2.5]
+    # time.sleep é global: MB retries (se houver) também são registados;
+    # o que interessa é o delay entre faixas (2.5s) ter acontecido 2 vezes.
+    assert [s for s in sleeps if s == 2.5] == [2.5, 2.5]
 
 
 def test_hls_without_ffmpeg_fails_clearly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

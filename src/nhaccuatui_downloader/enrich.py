@@ -12,6 +12,7 @@ nunca quebra por causa do enriquecimento — desative com ``--no-enrich``.
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
@@ -168,16 +169,21 @@ class EnrichmentService:
         original_album = song.album or ""
         deezer_album = str(deezer.get("album") or "")
         itunes_album = str(itunes.get("album") or "")
-        deezer_album_ok = bool(deezer_album) and (
-            not original_album or similarity(original_album, deezer_album) >= 0.8
+        # Álbum da fonte só é “o mesmo lançamento” se conferir fortemente
+        # com o álbum conhecido do NCT. Sem álbum conhecido, NÃO importamos
+        # álbum/faixa/disco/label/capa de um lançamento à escolha da fonte
+        # (era daí que vinham álbuns de compilação errados) — esses campos
+        # ficam ausentes, a menos que venham do contexto (coleção).
+        deezer_album_ok = (
+            bool(deezer_album)
+            and bool(original_album)
+            and similarity(original_album, deezer_album) >= 0.8
         )
-        itunes_album_ok = bool(itunes_album) and (
-            not original_album or similarity(original_album, itunes_album) >= 0.8
+        itunes_album_ok = (
+            bool(itunes_album)
+            and bool(original_album)
+            and similarity(original_album, itunes_album) >= 0.8
         )
-
-        album_title = pick(deezer.get("album"), itunes.get("album"))
-        if not song.album and album_title:
-            song.album = str(album_title)
         # Artista-do-álbum só de um álbum confiante — nunca derivar dos
         # artistas participantes (feat./coletâneas têm álbum-artista próprio).
         if not song.album_artist:
@@ -189,13 +195,14 @@ class EnrichmentService:
         genre = pick(deezer.get("genre"), itunes.get("genre"))
         if not song.genre and genre:
             song.genre = ", ".join(genre) if isinstance(genre, list) else str(genre)
-        if not song.publisher:
-            song.publisher = str(pick(deezer.get("label"), itunes.get("label")) or "")
+        if not song.publisher and deezer_album_ok:
+            # Label de um álbum não confirmado não entra como publisher.
+            song.publisher = str(deezer.get("label") or "")
         if not song.cover_url:
             cover = ""
-            if deezer.get("cover_url") and deezer.get("album_match", True):
+            if deezer.get("cover_url") and deezer_album_ok:
                 cover = str(deezer["cover_url"])
-            elif itunes.get("cover_url") and itunes.get("album_match", True):
+            elif itunes.get("cover_url") and itunes_album_ok:
                 cover = str(itunes["cover_url"])
             if cover:
                 song.cover_url = cover
@@ -209,7 +216,7 @@ class EnrichmentService:
             elif source_date != song.release_date and not song.original_date:
                 song.original_date = song.release_date
                 song.release_date = source_date
-        if not song.label:
+        if not song.label and deezer_album_ok:
             song.label = str(deezer.get("label") or "")
         if not song.copyright:
             song.copyright = str(itunes.get("copyright") or "")
@@ -444,12 +451,27 @@ class EnrichmentService:
         if key in self._cache:
             return str(self._cache[key])
         headers = {"User-Agent": ENRICH_USER_AGENT}
+
+        def mb_fetch(url: str) -> Any:
+            # O MusicBrainz devolve 503 transitórios com frequência (o
+            # companion comenta o mesmo): repetir só nesses casos (503/429),
+            # com pausa crescente — outros erros falham de imediato.
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    return self._fetch(url, headers=headers)
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt == 2 or not any(code in str(exc) for code in ("503", "429")):
+                        raise
+                    time.sleep(1.2 * (attempt + 1))
+            raise last_exc  # type: ignore[misc]  # pragma: no cover
+
         clean = lambda value: str(value).replace('"', " ")  # noqa: E731
         query = f'artist:"{clean(artist)}" AND recording:"{clean(title)}"'
-        data = self._fetch(
+        data = mb_fetch(
             "https://musicbrainz.org/ws/2/recording/?"
-            + urlencode({"query": query, "fmt": "json", "limit": 5}),
-            headers=headers,
+            + urlencode({"query": query, "fmt": "json", "limit": 5})
         )
         ranked: list[tuple[float, float, dict[str, Any]]] = []
         for candidate in (data or {}).get("recordings") or [] if isinstance(data, dict) else []:
@@ -472,10 +494,9 @@ class EnrichmentService:
         for _, _, recording in ranked[:3]:
             if not recording.get("id"):
                 continue
-            detail = self._fetch(
+            detail = mb_fetch(
                 f"https://musicbrainz.org/ws/2/recording/{recording['id']}?"
-                + urlencode({"inc": "work-rels", "fmt": "json"}),
-                headers=headers,
+                + urlencode({"inc": "work-rels", "fmt": "json"})
             )
             for relation in (detail or {}).get("relations") or []:
                 # Relações diretas de compositor no recording (quando existem).
@@ -490,10 +511,9 @@ class EnrichmentService:
                 work = relation.get("work") if isinstance(relation, dict) else None
                 if not work or not work.get("id"):
                     continue
-                work_data = self._fetch(
+                work_data = mb_fetch(
                     f"https://musicbrainz.org/ws/2/work/{work['id']}?"
-                    + urlencode({"inc": "artist-rels", "fmt": "json"}),
-                    headers=headers,
+                    + urlencode({"inc": "artist-rels", "fmt": "json"})
                 )
                 names = [
                     (r.get("artist") or {}).get("name")

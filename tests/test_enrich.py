@@ -82,20 +82,23 @@ def test_enrich_fills_missing_from_deezer_without_overwriting():
     # campos do NCT preservados...
     assert enriched.title == "Bài Hát Mẫu"
     assert enriched.artist == "Nghệ Sĩ Mẫu"
-    # ...e faltantes preenchidos
-    assert enriched.album == "Album Mẫu"
+    # Campos da faixa (seguros por match estrito) preenchem...
     assert enriched.genre == "Pop"
     assert enriched.composer == "Compositor DZ"
     assert enriched.isrc == "VNDEEZER12345"
     assert enriched.bpm == 118
     assert enriched.explicit is True
-    assert enriched.track_number == 4
-    assert enriched.total_tracks == 9
-    assert enriched.disc_number == 1
-    assert enriched.total_discs == 1
-    assert enriched.publisher == "DZ Label"
-    assert enriched.cover_url == "https://e-cdns-images.dzcdn.net/cover/1000.jpg"
     assert enriched.release_date == "2026-02-28"
+    # ...mas álbum/posição/label/capa de um lançamento NÃO confirmado pelo
+    # NCT ficam ausentes (nunca de uma compilação à escolha da fonte).
+    assert enriched.album is None
+    assert enriched.track_number is None
+    assert enriched.total_tracks is None
+    assert enriched.disc_number is None
+    assert enriched.total_discs is None
+    assert enriched.publisher == ""
+    assert enriched.label == ""
+    assert enriched.cover_url is None
 
 
 def test_enrich_guard_rejects_wrong_match():
@@ -309,6 +312,31 @@ def test_enrich_lrclib_get_404_falls_back_to_search():
     assert enriched.language == "vie"
 
 
+def test_enrich_musicbrainz_retries_on_transient_503(monkeypatch):
+    monkeypatch.setattr("nhaccuatui_downloader.enrich.time.sleep", lambda s: None)
+    attempts = {"search": 0}
+
+    def fetch(url: str, headers=None):
+        if "api.deezer.com" in url:
+            return {"data": []}
+        if "itunes.apple.com" in url:
+            return {"results": []}
+        if "musicbrainz.org/ws/2/recording/?" in url:
+            attempts["search"] += 1
+            if attempts["search"] < 3:
+                raise RuntimeError("503")
+            return {"recordings": [{"id": "mb1", "title": "Bài Hát Mẫu", "length": 200000}]}
+        if "musicbrainz.org/ws/2/recording/mb1" in url:
+            return {"relations": [{"work": {"id": "w1"}}]}
+        if "musicbrainz.org/ws/2/work/w1" in url:
+            return {"relations": [{"type": "composer", "artist": {"name": "Compositor MB"}}]}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(composer=""))
+    assert enriched.composer == "Compositor MB"
+    assert attempts["search"] == 3
+
+
 def test_enrich_itunes_fallback_artwork_upgrade():
     def fetch(url: str, headers=None):
         if "api.deezer.com" in url:
@@ -336,7 +364,11 @@ def test_enrich_itunes_fallback_artwork_upgrade():
             return {}
         return {}
 
-    enriched = EnrichmentService(fetch).enrich(base_song(album=None, genre=None, cover_url=None))
+    # Com o álbum do NCT a confirmar o mesmo lançamento, a fonte pode
+    # preencher posição/capa; o nome do álbum continua a ser o do NCT.
+    enriched = EnrichmentService(fetch).enrich(
+        base_song(album="Album iTunes", genre=None, cover_url=None)
+    )
     assert enriched.album == "Album iTunes"
     assert enriched.genre == "V-Pop"
     assert enriched.track_number == 7
