@@ -145,6 +145,23 @@ def test_download_dry_run(patched_client, tmp_path: Path):
     assert not list(tmp_path.rglob("*.mp3"))
 
 
+def test_web_port_in_use_friendly_error(monkeypatch: pytest.MonkeyPatch):
+    import sys
+    import types
+
+    fake_uvicorn = types.ModuleType("uvicorn")
+
+    def _boom(*args, **kwargs):
+        raise OSError(98, "Address already in use")
+
+    fake_uvicorn.run = _boom  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "uvicorn", fake_uvicorn)
+    result = runner.invoke(app, ["web", "--port", "8765", "--no-open"])
+    assert result.exit_code == 1
+    assert "porta pode estar em uso" in result.output
+    assert "Traceback" not in result.output
+
+
 def test_download_invalid_quality():
     result = runner.invoke(app, ["download", SONG_URL, "--quality", "wma"])
     assert result.exit_code == 2

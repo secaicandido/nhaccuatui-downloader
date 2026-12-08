@@ -59,8 +59,12 @@ class Settings:
             timeout = float(timeout_raw) if timeout_raw else 30.0
         except ValueError as exc:
             raise ValueError(f"NCT_TIMEOUT deve ser um número, recebido: {timeout_raw!r}") from exc
+        # Nota: cls.output_dir num dataclass com slots é um member_descriptor,
+        # não o valor padrão — construir o Path diretamente.
         settings = cls(
-            output_dir=Path(output).expanduser() if output else cls.output_dir,
+            output_dir=(
+                Path(output).expanduser() if output else Path.home() / "Music" / "NhacCuaTui"
+            ),
             user_agent=source.get("NCT_USER_AGENT", "").strip() or DEFAULT_USER_AGENT,
             cookie=cookie,
             timeout=timeout,

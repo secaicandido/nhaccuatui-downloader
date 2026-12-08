@@ -2,6 +2,15 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.1] - 2026-12-08
+
+### Corrigido
+
+- Comando `web`: o browser abre ~1s depois do arranque (servidor já a escutar),
+  o terminal mostra que deve ficar aberto enquanto a UI é usada, e uma porta
+  em uso termina com erro amigável em português (exit 1, sem traceback) em vez
+  de `ERR_CONNECTION_REFUSED` silencioso no browser.
+
 ## [0.4.0] - 2026-12-08
 
 ### Adicionado
