@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🎵 NhacCuaTui Downloader</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">🎵</span>
+    <div>
+      <h1>NhacCuaTui Downloader</h1>
+      <p>Música, playlist, álbum e chart — com metadados completos</p>
+    </div>
+  </div>
+  <span id="healthBadge" class="badge badge-ok" role="status">a ligar…</span>
+</header>
+
+<main class="layout">
+  <section class="card" aria-labelledby="downloadHeading">
+    <h2 id="downloadHeading">Baixar</h2>
+
+    <form id="searchForm" class="row" role="search">
+      <label class="grow">
+        <span class="sr-only">Pesquisar música</span>
+        <input id="searchInput" type="search" placeholder="🔎 Pesquisar música ou artista…" autocomplete="off">
+      </label>
+      <button type="submit" class="btn btn-secondary">Pesquisar</button>
+    </form>
+    <ul id="searchResults" class="search-results" aria-label="Resultados da pesquisa"></ul>
+
+    <form id="downloadForm">
+      <label for="urlInput">URL do NhacCuaTui (música, playlist, álbum ou chart)</label>
+      <input id="urlInput" type="url" required
+             placeholder="https://www.nhaccuatui.com/song/… ou /playlist/… ou /chart/…">
+      <details>
+        <summary>URLs adicionais (uma por linha, opcional)</summary>
+        <textarea id="extraUrls" rows="3" placeholder="https://www.nhaccuatui.com/song/…"></textarea>
+      </details>
+
+      <fieldset class="options">
+        <legend>Opções</legend>
+        <label>Qualidade
+          <select id="qualitySelect">
+            <option value="best" selected>Melhor disponível</option>
+            <option value="lossless">Lossless (FLAC)</option>
+            <option value="320">320 kbps</option>
+            <option value="128">128 kbps</option>
+          </select>
+        </label>
+        <label><input id="embedCheck" type="checkbox" checked> Embutir metadados</label>
+        <label><input id="enrichCheck" type="checkbox" checked> Enriquecer metadados</label>
+        <label><input id="lyricsCheck" type="checkbox"> Guardar letra (.txt)</label>
+        <label>Paralelos
+          <input id="workersInput" type="number" min="1" max="16" value="1">
+        </label>
+        <label>Pausa (s)
+          <input id="delayInput" type="number" min="0" max="3600" step="0.5" value="0">
+        </label>
+        <label>Subpasta (opcional)
+          <input id="outputNameInput" type="text" placeholder="ex.: Favoritas">
+        </label>
+      </fieldset>
+
+      <div class="actions">
+        <button type="button" id="previewBtn" class="btn btn-secondary">👁 Ver lista</button>
+        <button type="submit" id="downloadBtn" class="btn btn-primary">💾 Baixar</button>
+        <button type="button" id="copyBtn" class="btn btn-ghost" disabled>📋 Copiar links</button>
+        <button type="button" id="txtBtn" class="btn btn-ghost" disabled>📄 TXT p/ IDM</button>
+      </div>
+    </form>
+
+    <p id="formError" class="error" role="alert" hidden></p>
+
+    <section id="previewSection" hidden aria-labelledby="previewHeading">
+      <h3 id="previewHeading">Lista</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>#</th><th>Música</th><th>Artista</th><th>Duração</th><th>Qualidade</th><th>Tamanho</th>
+          </tr></thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
+
+  <section class="card" aria-labelledby="jobsHeading">
+    <div class="jobs-head">
+      <h2 id="jobsHeading">Downloads</h2>
+      <button type="button" id="refreshJobsBtn" class="btn btn-ghost">↻ Atualizar</button>
+    </div>
+    <div id="activeJob" aria-live="polite">
+      <p class="hint">Nenhum download em curso. Cola uma URL e prime “Baixar”.</p>
+    </div>
+    <ul id="jobList" class="job-list" aria-label="Histórico de jobs"></ul>
+  </section>
+</main>
+
+<footer class="footer">
+  <p>Uso apenas para conteúdo que tens o direito de baixar. Sem contornar VIP/login.</p>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

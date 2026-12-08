@@ -727,6 +727,25 @@ def search(
     console.print(table)
 
 
+@app.command(help="Abre a interface web local (browser) para baixar com preview e progresso.")
+def web(
+    host: str = typer.Option("127.0.0.1", "--host", help="Endereço de escuta (padrão: só local)."),
+    port: int = typer.Option(8000, "--port", "-p", min=1, max=65535, help="Porta."),
+    no_open: bool = typer.Option(False, "--no-open", help="Não abre o browser automaticamente."),
+) -> None:
+    import webbrowser
+
+    import uvicorn
+
+    from .web import create_app
+
+    url = f"http://{host}:{port}"
+    console.print(f"[bold]🎵 NhacCuaTui Downloader[/bold] → {url}  [dim](Ctrl+C para parar)[/dim]")
+    if not no_open:
+        webbrowser.open(url)
+    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
+
+
 def main() -> None:
     app()
 

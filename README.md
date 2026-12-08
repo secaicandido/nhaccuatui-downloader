@@ -27,6 +27,21 @@ python main.py download <URL>    # também funciona, com a venv ativada
 
 > ⚠️ `comando não encontrado: nhaccuatui-downloader` = a venv não está ativada — use `./run.sh ...` ou `source .venv/bin/activate` primeiro. Não tente com o `python3` do sistema: faltam as dependências (httpx/typer/…), que só existem dentro da `.venv`.
 
+## 🌐 UI web
+
+```bash
+./run.sh web               # abre http://127.0.0.1:8000 no browser
+./run.sh web --port 9000 --no-open
+```
+
+Interface local (FastAPI + frontend sem build) com o fluxo completo:
+
+- **Pesquisar** músicas e clicar para preencher a URL;
+- **👁 Ver lista** antes de baixar — preview com duração, qualidade e tamanho por faixa (música/playlist/álbum/chart);
+- **💾 Baixar** com qualidade (best/128/320/lossless), metadados+enriquecimento ligados por padrão, letra, workers/pausa e subpasta opcional — **progresso ao vivo** (barra + ficheiro atual via SSE), **cancelar** e histórico de jobs;
+- **Ficheiros resultantes** com link de download direto, **📋 Copiar links** e **📄 TXT para IDM**;
+- API JSON em `/api/health`, `/api/search`, `/api/preview`, `/api/export`, `/api/jobs` (+ eventos SSE) — a página em `/` é servida pelo mesmo servidor.
+
 > ⚠️ **Aviso sobre direitos autorais:** baixe apenas conteúdo que você tem o direito de baixar (ex.: música sob licença que permite, gravação própria, domínio público) ou que esteja publicamente acessível para uso pessoal conforme os Termos do NhacCuaTui e a lei local. Este projeto **não contorna VIP, login, CAPTCHA nem DRM**: se uma qualidade é VIP, ele avisa e para — a menos que você forneça a *sua própria* sessão (`NCT_COOKIE`) para conteúdo ao qual sua conta já tem acesso.
 
 ## 🆕 v0.2.0 — funcionalidades do nct.phanmem.me (v2.1), nativas

@@ -2,6 +2,20 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.4.0] - 2026-12-08
+
+### Adicionado
+
+- **UI web** (`nhaccuatui-downloader web`, padrão `127.0.0.1:8000`): FastAPI +
+  frontend estático sem build — pesquisar, preview da lista com qualidade/tamanho
+  por faixa, criar jobs de download com progresso ao vivo (SSE), cancelar,
+  histórico, download dos ficheiros resultantes, copiar links e TXT para IDM.
+- API JSON: `/api/health`, `/api/search`, `/api/preview`, `/api/export`,
+  `/api/jobs` (+ SSE em `/api/jobs/{id}/events`) e serving seguro de ficheiros
+  apenas dentro da pasta de saída configurada.
+- Jobs correm o mesmo `Downloader` da CLI em threads próprias (progresso,
+  retomada, refresh de link, embed/enrich por padrão).
+
 ## [0.3.1] - 2026-12-08
 
 ### Adicionado

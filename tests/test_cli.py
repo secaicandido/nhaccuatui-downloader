@@ -23,7 +23,7 @@ def patched_client(monkeypatch: pytest.MonkeyPatch):
 def test_help_lists_commands():
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
-    for command in ("download", "info", "search", "playlist", "chart", "list"):
+    for command in ("download", "info", "search", "playlist", "chart", "list", "web"):
         assert command in result.output
 
 
