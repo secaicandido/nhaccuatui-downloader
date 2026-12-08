@@ -1,0 +1,170 @@
+from pathlib import Path
+
+import httpx
+import pytest
+from conftest import make_client
+
+from nhaccuatui_downloader.downloader import Downloader, DownloadOptions
+from nhaccuatui_downloader.models import PlaylistInfo, Song, SongRef, StreamOption
+from nhaccuatui_downloader.urls import normalize_input
+
+CONTENT = b"0123456789ABCDEF"
+
+
+def media_handler_factory(seen_ranges: list[str] | None = None):
+    def handler(request: httpx.Request) -> httpx.Response:
+        range_header = request.headers.get("range", "")
+        if seen_ranges is not None:
+            seen_ranges.append(range_header)
+        if range_header.startswith("bytes="):
+            start = int(range_header.removeprefix("bytes=").split("-", 1)[0])
+            body = CONTENT[start:]
+            return httpx.Response(206, content=body, headers={"Content-Length": str(len(body))})
+        return httpx.Response(200, content=CONTENT, headers={"Content-Length": str(len(CONTENT))})
+
+    return handler
+
+
+def make_song(key: str = "FAKEKEY1234", title: str = "Bài Hát Mẫu") -> Song:
+    return Song(
+        key=key,
+        title=title,
+        artist="Nghệ Sĩ Mẫu",
+        page_url=f"https://www.nhaccuatui.com/song/{key}",
+        streams=[
+            StreamOption("128", "https://stream.nct.vn/resa/fake/main.mp3?st=x"),
+            StreamOption("320", "https://stream.nct.vn/resa/fake/main_hq.mp3?st=y&download=true"),
+        ],
+    )
+
+
+class StubExtractor:
+    def __init__(self, songs: dict[str, Song], playlist: PlaylistInfo | None = None) -> None:
+        self._songs = songs
+        self._playlist = playlist
+
+    def get_song(self, normalized):  # noqa: ANN001, ANN201 - stub de teste
+        return self._songs[normalized.key]
+
+    def get_playlist(self, normalized):  # noqa: ANN001, ANN201
+        assert self._playlist is not None
+        return self._playlist
+
+
+@pytest.fixture()
+def downloader(tmp_path: Path):
+    client = make_client(media_handler_factory())
+    options = DownloadOptions(output_dir=tmp_path, retries=0)
+    return Downloader(StubExtractor({"FAKEKEY1234": make_song()}), client, options), tmp_path
+
+
+def test_download_writes_file_and_skips_existing(downloader):
+    dl, tmp_path = downloader
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    assert result.path is not None and result.path.read_bytes() == CONTENT
+    assert result.path.name == "Nghệ Sĩ Mẫu - Bài Hát Mẫu.mp3"
+
+    again = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert again.status == "skipped"
+    assert again.path.read_bytes() == CONTENT  # type: ignore[union-attr]
+
+
+def test_download_resumes_from_part(tmp_path: Path):
+    seen: list[str] = []
+    client = make_client(media_handler_factory(seen))
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": make_song()}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0),
+    )
+    dest = tmp_path / "Nghệ Sĩ Mẫu - Bài Hát Mẫu.mp3"
+    dest.with_suffix(".mp3.part").write_bytes(CONTENT[:8])
+
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    assert dest.read_bytes() == CONTENT
+    assert seen == ["bytes=8-"]
+
+
+def test_dry_run_does_not_write(tmp_path: Path):
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": make_song()}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, dry_run=True),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "dry-run"
+    assert not list(tmp_path.glob("*.mp3"))
+
+
+def test_template_traversal_is_rejected(tmp_path: Path):
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": make_song()}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, output_template="../{title}"),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "failed"
+    assert ".." in (result.error or "")
+
+
+def test_playlist_uses_index_prefix_and_subdir(tmp_path: Path):
+    refs = [
+        SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111"),
+        SongRef(key="KEYBBBB2222", url="https://www.nhaccuatui.com/song/KEYBBBB2222"),
+    ]
+    playlist = PlaylistInfo(key="PLAYKEY12345", title="Playlist Mẫu", url="x", songs=refs)
+    songs = {
+        "KEYAAAA1111": make_song("KEYAAAA1111", "Bài Một"),
+        "KEYBBBB2222": make_song("KEYBBBB2222", "Bài Hai"),
+    }
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor(songs, playlist),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
+    assert result.succeeded == 2
+    names = sorted(p.name for p in tmp_path.rglob("*.mp3"))
+    assert names == ["01 - Nghệ Sĩ Mẫu - Bài Một.mp3", "02 - Nghệ Sĩ Mẫu - Bài Hai.mp3"]
+    assert all(p.parent.name == "Playlist Mẫu" for p in tmp_path.rglob("*.mp3"))
+
+
+def test_normalize_input_integrates_with_downloader(downloader):
+    _dl, _tmp = downloader
+    normalized = normalize_input("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert normalized.kind == "song"
+
+
+def test_download_saves_lyrics_sidecar(tmp_path: Path):
+    song = make_song()
+    song.lyrics = "Lời bài hát mẫu"
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": song}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, download_lyrics=True),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    lyrics_path = tmp_path / "Nghệ Sĩ Mẫu - Bài Hát Mẫu.lyrics.txt"
+    assert lyrics_path.read_text(encoding="utf-8") == "Lời bài hát mẫu"
+
+
+def test_hls_without_ffmpeg_fails_clearly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr("nhaccuatui_downloader.downloader.shutil.which", lambda name: None)
+    song = make_song()
+    song.streams = [StreamOption("128", "https://stream.nct.vn/resa/fake/live.m3u8?st=x")]
+    client = make_client(media_handler_factory())
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": song}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "failed"
+    assert "ffmpeg" in (result.error or "")
