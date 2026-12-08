@@ -733,6 +733,8 @@ def web(
     port: int = typer.Option(8000, "--port", "-p", min=1, max=65535, help="Porta."),
     no_open: bool = typer.Option(False, "--no-open", help="Não abre o browser automaticamente."),
 ) -> None:
+    import socket
+    import threading
     import webbrowser
 
     import uvicorn
@@ -741,9 +743,33 @@ def web(
 
     url = f"http://{host}:{port}"
     console.print(f"[bold]🎵 NhacCuaTui Downloader[/bold] → {url}  [dim](Ctrl+C para parar)[/dim]")
+    console.print(
+        "[dim]Mantém este terminal aberto enquanto usas a UI — "
+        "se o browser mostrar ERR_CONNECTION_REFUSED, o servidor ainda "
+        "não arrancou ou este terminal foi fechado.[/dim]"
+    )
+    # O uvicorn trata o erro de bind internamente (log + exit); verificamos
+    # a porta nós mesmos para dar uma mensagem clara em português.
+    with socket.socket() as probe:
+        try:
+            probe.bind((host, port))
+        except OSError as exc:
+            err_console.print(
+                f"[red]✗ Não foi possível iniciar o servidor em {url}: {exc}. "
+                "A porta pode estar em uso — tenta outra com --port.[/red]"
+            )
+            raise typer.Exit(1) from exc
     if not no_open:
-        webbrowser.open(url)
-    uvicorn.run(create_app(), host=host, port=port, log_level="warning")
+        # Pequeno atraso para a pagina so abrir quando o servidor ja escuta.
+        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+    try:
+        uvicorn.run(create_app(), host=host, port=port, log_level="warning")
+    except OSError as exc:
+        err_console.print(
+            f"[red]✗ Não foi possível iniciar o servidor em {url}: {exc}. "
+            "A porta pode estar em uso — tenta outra com --port.[/red]"
+        )
+        raise typer.Exit(1) from exc
 
 
 def main() -> None:

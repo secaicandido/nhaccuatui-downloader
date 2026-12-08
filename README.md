@@ -221,6 +221,7 @@ Ver [CONTRIBUTING.md](CONTRIBUTING.md). A CI roda lint + testes em Python 3.10�
 | Sintoma | O que fazer |
 |---|---|
 | `nhaccuatui-downloader: comando não encontrado` / `No module named 'typer'` | Você está sem a venv ativada ou usando o Python do sistema. Rode `./run.sh ...` a partir da pasta do projeto (ele cria a venv e instala tudo), ou `source .venv/bin/activate` antes do comando. |
+| Browser: `ERR_CONNECTION_REFUSED` em `127.0.0.1:8000` | O servidor web não está a correr nesse momento. Abre um terminal, corre `./run.sh web` e **mantém esse terminal aberto** enquanto usas a UI; depois recarrega a página. Se a porta estiver ocupada, o comando avisa — tenta `./run.sh web --port 8001`. |
 | `Conteúdo não encontrado (404)` | A música foi removida do catálogo ou a chave está errada. Confira a URL no navegador. |
 | `Todas as qualidades desta música são VIP` | Esperado: a qualidade só existe para assinantes. Use `--quality 128` se houver versão pública, ou a sua sessão via `NCT_COOKIE` para conteúdo da sua conta. |
 | `Não foi possível extrair o stream` | O site mudou o HTML. Rode `info <URL> --json`, ajuste `NCT_USER_AGENT` se houver bloqueio, e abra uma issue com a saída (sem URLs assinadas/cookie). |

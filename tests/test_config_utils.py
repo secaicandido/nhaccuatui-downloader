@@ -15,6 +15,12 @@ def test_settings_defaults():
     assert settings.quality == "best"
     assert settings.workers == 1
     assert settings.cookie is None
+    # Regressão: sem NCT_OUTPUT_DIR, output_dir tem de ser um Path real
+    # (num slots dataclass, Settings.output_dir é um member_descriptor).
+    from pathlib import Path
+
+    assert isinstance(settings.output_dir, Path)
+    assert settings.output_dir == Path.home() / "Music" / "NhacCuaTui"
 
 
 def test_settings_from_env():
