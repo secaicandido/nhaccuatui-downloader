@@ -141,7 +141,8 @@ def test_embed_metadata_mp3_full_tags(tmp_path):
     assert text("TPUB") == "BELIEVE MUSIC"
     assert text("TSRC") == "VNTEST123456"
     assert text("TBPM") == "120"
-    assert any(k.startswith("USLT") for k in tags)
+    uslt_key = next(k for k in tags if k.startswith("USLT"))
+    assert tags[uslt_key].lang == "und"  # sem idioma conhecido: nunca adivinhar "vie"
     assert "Lời bài hát mẫu" in str(next(tags[k] for k in tags if k.startswith("USLT")).text)
     assert any(k.startswith("APIC") for k in tags)
     assert tags["WOAS"].url == "https://www.nhaccuatui.com/song/FAKEKEY1234"
@@ -189,7 +190,7 @@ def test_embed_metadata_flac_and_m4a(tmp_path):
 
     flac_path = tmp_path / "faixa.flac"
     subprocess.run(
-        ["ffmpeg", "-y", "-i", str(wav_path), str(flac_path)],
+        ["ffmpeg", "-y", "-i", str(wav_path), "-metadata", "watermark=lixo", str(flac_path)],
         capture_output=True,
         check=True,
         timeout=60,
@@ -202,6 +203,7 @@ def test_embed_metadata_flac_and_m4a(tmp_path):
     assert flac_tags["album"] == ["Álbum FLAC"]
     assert flac_tags["tracknumber"] == ["2"]
     assert flac_tags["lyrics"] == ["Letra FLAC"]
+    assert all(k.lower() != "watermark" for k in flac_tags)  # folha limpa
     assert flac_tags.pictures and flac_tags.pictures[0].mime == "image/png"
     # Reembutir substitui a capa em vez de acumular uma segunda imagem.
     assert embed_metadata(flac_path, song, cover_bytes=b"\x89PNG\r\n\x1a\nother") is True
@@ -221,6 +223,34 @@ def test_embed_metadata_flac_and_m4a(tmp_path):
     assert mp4_tags["trkn"] == [(2, 8)]
     assert mp4_tags["\xa9lyr"] == ["Letra FLAC"]
     assert mp4_tags["covr"]
+
+
+def test_embed_metadata_clean_slate_removes_watermarks(tmp_path):
+    from mutagen.id3 import ID3, TALB, TENC, TIT2
+
+    from nhaccuatui_downloader.metadata import embed_metadata
+    from nhaccuatui_downloader.models import Song
+
+    path = tmp_path / "sujo.mp3"
+    path.write_bytes(_minimal_mp3_bytes())
+    dirty = ID3()
+    dirty.add(TIT2(encoding=3, text=["Título Velho"]))
+    dirty.add(TALB(encoding=3, text=["NhacCuaTui.com"]))
+    dirty.add(TENC(encoding=3, text=["watermark"]))
+    dirty.save(str(path), v2_version=3)
+
+    song = Song(
+        key="CLEANKEY123",
+        title="Título Novo",
+        artist="Artista Novo",
+        artists=["Artista Novo"],
+        page_url="https://www.nhaccuatui.com/song/CLEANKEY123",
+    )
+    assert embed_metadata(path, song) is True
+    tags = ID3(str(path))
+    assert str(tags["TIT2"].text[0]) == "Título Novo"
+    assert "TALB" not in tags  # watermark removido (sem álbum conhecido)
+    assert "TENC" not in tags  # folha limpa: nada do ficheiro original fica
 
 
 def test_embed_metadata_never_raises(tmp_path):

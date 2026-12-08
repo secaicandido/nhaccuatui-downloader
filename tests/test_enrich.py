@@ -160,6 +160,49 @@ def test_enrich_musicbrainz_composer_and_lrclib_lyrics():
     assert all("musicbrainz" not in u for u, _ in calls[before:])
 
 
+def test_enrich_rejects_duration_mismatch():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com/search" in url:
+            return {
+                "data": [
+                    {
+                        "id": 555,
+                        "title": "Bài Hát Mẫu",
+                        "duration": 999,
+                        "artist": {"name": "Nghệ Sĩ Mẫu"},
+                        "album": {"id": 666, "title": "Album Errado"},
+                    }
+                ]
+            }
+        if "api.deezer.com/track/555" in url:
+            return {"id": 555, "isrc": "ERRADO", "bpm": 60}
+        if "lrclib" in url or "musicbrainz" in url or "itunes" in url:
+            return {} if "search" in url else {"results": []}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(album=None))
+    assert enriched.isrc is None
+    assert enriched.bpm is None
+    assert enriched.album is None  # nada da fonte errada foi aceite
+
+
+def test_enrich_lrclib_language_maps_to_id3_code():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com" in url:
+            return {"data": []}
+        if "itunes.apple.com" in url:
+            return {"results": []}
+        if "musicbrainz.org" in url:
+            return {"recordings": []}
+        if "lrclib.net/api/get" in url:
+            return {"plainLyrics": "Letra em português", "language": "pt"}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(lyrics=None))
+    assert enriched.lyrics == "Letra em português"
+    assert enriched.language == "por"
+
+
 def test_enrich_itunes_fallback_artwork_upgrade():
     def fetch(url: str, headers=None):
         if "api.deezer.com" in url:

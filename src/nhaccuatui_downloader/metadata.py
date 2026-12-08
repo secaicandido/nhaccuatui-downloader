@@ -36,6 +36,8 @@ def _artists(song: Song) -> list[str]:
 
 def _album_artists(song: Song) -> list[str]:
     values = _texts(song.album_artist)
+    if len(values) == 1 and ", " in values[0]:
+        values = [part.strip() for part in values[0].split(",") if part.strip()]
     if values:
         return values
     artists = _artists(song)
@@ -106,16 +108,15 @@ def _embed_id3(
         TXXX,
         USLT,
         WOAS,
-        ID3NoHeaderError,
     )
     from mutagen.mp3 import MP3
 
-    try:
-        audio = ID3(str(path))
-    except ID3NoHeaderError:
-        audio = ID3()
-    # Valida rapidamente que é MP3 de verdade (evita carimbar lixo).
-    MP3(path)
+    # Tags novas do zero (como o companion, cujo ficheiro yt-dlp/ffmpeg já
+    # vem praticamente sem tags): nada do que o NCT embutiu no ficheiro
+    # (TALB "NhacCuaTui.com", TENC, etc.) sobrevive para misturar com os
+    # nossos valores e causar campos errados/duplicados.
+    MP3(str(path))  # valida que é MP3 de verdade (evita carimbar lixo)
+    audio = ID3()
 
     def set_text(frame: type, *values: object) -> None:
         items: list[str] = []
@@ -179,7 +180,8 @@ def _embed_id3(
     lyrics = (song.lyrics or "").strip()
     if lyrics:
         audio.delall("USLT")
-        audio.add(USLT(encoding=3, lang=(song.language or "vie")[:3], desc="", text=lyrics))
+        # Sem idioma conhecido: "und" (undefined) em vez de adivinhar "vie".
+        audio.add(USLT(encoding=3, lang=(song.language or "und")[:3], desc="", text=lyrics))
     if cover_bytes:
         audio.delall("APIC")
         audio.add(
@@ -211,6 +213,10 @@ def _embed_vorbis(
     audio = MutagenFile(str(path))
     if audio is None:
         return False
+    # Folha limpa: remove comentários pré-existentes do ficheiro (watermarks
+    # do NCT como copyright/encodedby/url) antes de escrever os nossos.
+    for existing_key in list(audio.keys()):
+        del audio[existing_key]
     artists = _artists(song)
     album_artists = _album_artists(song)
     number, total = _effective_track(song, track_number)
@@ -253,11 +259,12 @@ def _embed_vorbis(
     put("description", song.page_url)
     put("nct_key", song.key)
 
-    if cover_bytes and hasattr(audio, "add_picture"):
+    if hasattr(audio, "clear_pictures"):
         # Substitui capas pré-existentes (ex.: FLAC lossless do NCT já traz
         # uma) em vez de anexar uma segunda imagem.
         with suppress(Exception):
             audio.clear_pictures()  # type: ignore[attr-defined]
+    if cover_bytes and hasattr(audio, "add_picture"):
         picture = Picture()
         picture.data = cover_bytes
         picture.type = 3
@@ -278,10 +285,12 @@ def _embed_mp4(
     disc_number: int | None,
     total_discs: int | None,
 ) -> bool:
-    from mutagen.mp4 import MP4, MP4Cover
+    from mutagen.mp4 import MP4, MP4Cover, MP4Tags
 
     audio = MP4(str(path))
-    tags = audio.tags if audio.tags is not None else {}
+    # Folha limpa: MP4Tags novo e vazio (atribuir um dict simples ao
+    # audio.tags falha ao gravar — tem de ser MP4Tags).
+    tags = MP4Tags()
     artists = _artists(song)
     album_artists = _album_artists(song)
     number, total = _effective_track(song, track_number)

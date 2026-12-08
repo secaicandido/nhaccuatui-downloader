@@ -21,10 +21,35 @@ from urllib.parse import urlencode
 
 from .models import Song
 
-ENRICH_USER_AGENT = "nhaccuatui-downloader/0.6.0 (local CLI; python-httpx)"
+ENRICH_USER_AGENT = "nhaccuatui-downloader/0.6.1 (local CLI; python-httpx)"
 FetchJson = Callable[..., Any]
 
 _COMPOSER_ROLES = {"composer", "author", "writer", "lyricist"}
+_LANG3 = {
+    "vi": "vie",
+    "pt": "por",
+    "en": "eng",
+    "es": "spa",
+    "fr": "fra",
+    "de": "deu",
+    "it": "ita",
+    "ko": "kor",
+    "ja": "jpn",
+    "zh": "zho",
+    "ru": "rus",
+    "ar": "ara",
+}
+
+
+def _lang3(value: Any) -> str | None:
+    """Normaliza idioma (LRCLIB 'pt'/'pt-BR') para código ID3 de 3 letras."""
+    text = str(value or "").strip().lower().replace("_", "-")
+    if not text:
+        return None
+    primary = text.split("-", 1)[0]
+    if len(primary) == 3:
+        return primary
+    return _LANG3.get(primary)
 
 
 def normalize_text(value: Any) -> str:
@@ -113,7 +138,12 @@ class EnrichmentService:
         if not enriched.composer:
             enriched.composer = self._safe(self._musicbrainz_composers, enriched) or ""
         if not enriched.lyrics:
-            enriched.lyrics = self._safe(self._lrclib_lyrics, enriched) or None
+            result = self._safe(self._lrclib_lyrics_and_language, enriched)
+            if isinstance(result, tuple):
+                lyrics_text, language = result
+                enriched.lyrics = lyrics_text or None
+                if language and not enriched.language:
+                    enriched.language = language
         return enriched
 
     @staticmethod
@@ -130,18 +160,25 @@ class EnrichmentService:
                     return value
             return None
 
+        # A fonte primária (NCT) manda: o enriquecimento só preenche
+        # lacunas. Posição no álbum/disco só é aceite quando o álbum da
+        # fonte confere fortemente com o álbum conhecido (mesmo lançamento);
+        # sem álbum conhecido, vale para singles (álbum == faixa).
+        original_album = song.album or ""
+        deezer_album = str(deezer.get("album") or "")
+        itunes_album = str(itunes.get("album") or "")
+        deezer_album_ok = bool(deezer_album) and (
+            not original_album or similarity(original_album, deezer_album) >= 0.8
+        )
+        itunes_album_ok = bool(itunes_album) and (
+            not original_album or similarity(original_album, itunes_album) >= 0.8
+        )
+
         album_title = pick(deezer.get("album"), itunes.get("album"))
         if not song.album and album_title:
             song.album = str(album_title)
-        # Álbum-artista da fonte só substitui quando o álbum confere com ela.
-        deezer_album = str(deezer.get("album") or "")
-        if str(deezer.get("album_artist") or "") and (
-            not song.album_artist
-            or (song.album and deezer_album and similarity(song.album, deezer_album) >= 0.5)
-        ):
-            song.album_artist = str(deezer["album_artist"])
-        elif not song.album_artist and itunes.get("album_artist"):
-            song.album_artist = str(itunes["album_artist"])
+        if not song.album_artist:
+            song.album_artist = str(deezer.get("album_artist") or itunes.get("album_artist") or "")
 
         genre = pick(deezer.get("genre"), itunes.get("genre"))
         if not song.genre and genre:
@@ -158,18 +195,22 @@ class EnrichmentService:
                 song.cover_url = cover
         if not song.release_date:
             song.release_date = str(pick(deezer.get("date"), itunes.get("date")) or "") or None
-        if song.track_number is None:
-            song.track_number = _as_int(
-                pick(deezer.get("track_number"), itunes.get("track_number"))
-            )
-        if song.total_tracks is None:
-            song.total_tracks = _as_int(
-                pick(deezer.get("total_tracks"), itunes.get("total_tracks"))
-            )
-        if song.disc_number is None:
-            song.disc_number = _as_int(pick(deezer.get("disc_number"), itunes.get("disc_number")))
-        if song.total_discs is None:
-            song.total_discs = _as_int(pick(deezer.get("total_discs"), itunes.get("total_discs")))
+        if song.track_number is None and deezer_album_ok and deezer.get("track_number") is not None:
+            song.track_number = _as_int(deezer.get("track_number"))
+        if song.total_tracks is None and deezer_album_ok and deezer.get("total_tracks") is not None:
+            song.total_tracks = _as_int(deezer.get("total_tracks"))
+        if song.disc_number is None and deezer_album_ok and deezer.get("disc_number") is not None:
+            song.disc_number = _as_int(deezer.get("disc_number"))
+        if song.total_discs is None and deezer_album_ok and deezer.get("total_discs") is not None:
+            song.total_discs = _as_int(deezer.get("total_discs"))
+        if song.track_number is None and itunes_album_ok:
+            song.track_number = _as_int(itunes.get("track_number"))
+        if song.total_tracks is None and itunes_album_ok:
+            song.total_tracks = _as_int(itunes.get("total_tracks"))
+        if song.disc_number is None and itunes_album_ok:
+            song.disc_number = _as_int(itunes.get("disc_number"))
+        if song.total_discs is None and itunes_album_ok:
+            song.total_discs = _as_int(itunes.get("total_discs"))
         if not song.isrc:
             song.isrc = _text(pick(deezer.get("isrc"), itunes.get("isrc"))) or None
         if song.bpm is None:
@@ -214,7 +255,7 @@ class EnrichmentService:
                     best_score, best = score, item
             if best_score >= 9.0:
                 break
-        if best is None or best_score < 7.0:
+        if best is None or best_score < 7.5:
             self._cache[key] = {}
             return {}
         details = self._fetch(f"https://api.deezer.com/track/{best['id']}") or best
@@ -297,7 +338,7 @@ class EnrichmentService:
             )
             if score > best_score:
                 best_score, best = score, item
-        if best is None or best_score < 7.0:
+        if best is None or best_score < 7.5:
             return {}
         art_url = str(best.get("artworkUrl100") or "")
         if art_url:
@@ -327,7 +368,16 @@ class EnrichmentService:
     ) -> float:
         title_sim = similarity(song.title, title)
         artist_sim = similarity(primary_artist(song), artist)
-        if title_sim < 0.75 or artist_sim < 0.6:
+        # Match estrito (como no companion, onde o Spotify ancora a
+        # correspondência): sem título+artista+duração compatíveis, a fonte
+        # externa não preenche nada — mais vale campo vazio que errado.
+        if title_sim < 0.85 or artist_sim < 0.75:
+            return 0.0
+        if (
+            duration_s
+            and song.duration_seconds
+            and abs(float(duration_s) - float(song.duration_seconds)) > 8
+        ):
             return 0.0
         score = 5.0 * title_sim + 4.0 * artist_sim
         if song.album and album:
@@ -381,6 +431,8 @@ class EnrichmentService:
                 if length_s and song.duration_seconds
                 else 999.0
             )
+            if length_s and song.duration_seconds and delta > 15:
+                continue  # duração incompatível: não buscar créditos da faixa errada
             ranked.append((sim, -delta, candidate))
         ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
         composers = ""
@@ -416,13 +468,14 @@ class EnrichmentService:
         return composers
 
     # -- LRCLIB (letra reserva) --------------------------------------------------
-    def _lrclib_lyrics(self, song: Song) -> str:
+    def _lrclib_lyrics_and_language(self, song: Song) -> tuple[str, str | None]:
         title, artist = song.title, primary_artist(song)
         if not title:
-            return ""
+            return "", None
         key = ("lrclib", normalize_text(title), normalize_text(artist), normalize_text(song.album))
         if key in self._cache:
-            return str(self._cache[key])
+            cached = self._cache[key]
+            return cached if isinstance(cached, tuple) else (str(cached), None)
         headers = {"User-Agent": ENRICH_USER_AGENT}
         params: dict[str, Any] = {"track_name": title, "artist_name": artist}
         if song.album:
@@ -430,11 +483,13 @@ class EnrichmentService:
         if song.duration_seconds:
             params["duration"] = song.duration_seconds
         lyrics = ""
+        language: str | None = None
         data = self._fetch("https://lrclib.net/api/get?" + urlencode(params), headers=headers)
         if isinstance(data, dict) and not data.get("instrumental"):
             lyrics = _text(data.get("plainLyrics")) or (
                 _strip_synced_lyrics(str(data.get("syncedLyrics") or ""))
             )
+            language = _lang3(data.get("language"))
         if not lyrics:
             results = self._fetch(
                 "https://lrclib.net/api/search?"
@@ -446,6 +501,12 @@ class EnrichmentService:
             for item in results or [] if isinstance(results, list) else []:
                 if not isinstance(item, dict) or item.get("instrumental"):
                     continue
+                if (
+                    song.duration_seconds
+                    and item.get("duration")
+                    and abs(float(item["duration"]) - song.duration_seconds) > 10
+                ):
+                    continue  # duração incompatível: letra de outra faixa, não
                 score = similarity(title, item.get("trackName")) + similarity(
                     artist, item.get("artistName")
                 )
@@ -463,5 +524,6 @@ class EnrichmentService:
                 lyrics = _text(best.get("plainLyrics")) or (
                     _strip_synced_lyrics(str(best.get("syncedLyrics") or ""))
                 )
-        self._cache[key] = lyrics
-        return lyrics
+                language = _lang3(best.get("language"))
+        self._cache[key] = (lyrics, language)
+        return lyrics, language
