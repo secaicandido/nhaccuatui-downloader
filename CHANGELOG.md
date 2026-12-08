@@ -2,6 +2,21 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Unreleased]
+
+### Adicionado
+
+- Organização do repositório: templates de issue/PR, Dependabot,
+  `.editorconfig`/`.gitattributes`, `CODE_OF_CONDUCT.md`, workflow de
+  release por tag `v*` (artefactos no GitHub, sem PyPI) e tags/releases
+  retroactivas `v0.1.0`–`v0.7.0`.
+
+### Corrigido
+
+- Versão com fonte única (`pyproject.toml`, lida via `importlib.metadata`) —
+  removidos os hardcodes em `__init__.py`/`enrich.py`; badge de CI e URLs
+  públicas do README/`pyproject.toml` corrigidos.
+
 ## [0.7.0] - 2026-12-08
 
 ### Corrigido (metadados, padrão companion do spotify-downloader)
