@@ -100,28 +100,55 @@ def create_app(
         return {"status": "ok", "version": __version__}
 
     @app.get("/api/search")
-    def search(q: str, limit: int = 10) -> dict[str, Any]:
+    def search(q: str, limit: int = 10, type: str = "all") -> dict[str, Any]:
         if not q.strip():
             raise HTTPException(status_code=400, detail="Consulta vazia.")
+        if type not in {"all", "song", "album", "playlist"}:
+            raise HTTPException(
+                status_code=400, detail="type inválido. Use all, song, album ou playlist."
+            )
         limit = max(1, min(limit, 50))
         try:
             with _client() as client:
-                results = NctExtractor(client).search(q.strip(), limit=limit)
+                outcome = NctExtractor(client).search_all(q.strip(), limit=limit)
         except ContentNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except NhacCuaTuiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        def song_dict(r: Any) -> dict[str, Any]:
+            return {
+                "key": r.key,
+                "title": r.title,
+                "artist": r.artist,
+                "duration_seconds": r.duration_seconds,
+                "url": r.url,
+            }
+
+        def collection_dict(c: Any) -> dict[str, Any]:
+            return {
+                "kind": c.kind,
+                "key": c.key,
+                "title": c.title,
+                "artist": c.artist,
+                "image_url": c.image_url,
+                "total_songs": c.total_songs,
+                "url": c.url,
+            }
+
+        songs = [song_dict(r) for r in outcome.songs] if type in {"all", "song"} else []
+        albums = [collection_dict(c) for c in outcome.albums] if type in {"all", "album"} else []
+        playlists = (
+            [collection_dict(c) for c in outcome.playlists] if type in {"all", "playlist"} else []
+        )
         return {
-            "results": [
-                {
-                    "key": r.key,
-                    "title": r.title,
-                    "artist": r.artist,
-                    "duration_seconds": r.duration_seconds,
-                    "url": r.url,
-                }
-                for r in results
-            ]
+            "query": q.strip(),
+            "type": type,
+            "songs": songs,
+            "albums": albums,
+            "playlists": playlists,
+            # Compatibilidade: "results" continua a ser a lista de faixas.
+            "results": songs,
         }
 
     @app.post("/api/preview")

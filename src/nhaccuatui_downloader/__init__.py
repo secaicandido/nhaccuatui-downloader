@@ -42,10 +42,19 @@ from .export import (
     resolve_listing,
 )
 from .extractor import NctExtractor, select_stream
-from .models import ChartInfo, PlaylistInfo, SearchResult, Song, SongRef, StreamOption
+from .models import (
+    ChartInfo,
+    PlaylistInfo,
+    SearchCollectionResult,
+    SearchOutcome,
+    SearchResult,
+    Song,
+    SongRef,
+    StreamOption,
+)
 from .urls import normalize_input
 
-__version__ = "0.4.2"
+__version__ = "0.5.0"
 
 __all__ = [
     "__version__",
@@ -71,6 +80,8 @@ __all__ = [
     "SongRef",
     "PlaylistInfo",
     "ChartInfo",
+    "SearchCollectionResult",
+    "SearchOutcome",
     "SearchResult",
     "StreamOption",
     "NhacCuaTuiError",

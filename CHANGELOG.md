@@ -2,6 +2,20 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.5.0] - 2026-12-08
+
+### Adicionado
+
+- **Pesquisa tipada** (faixas, álbuns e playlists da plataforma) via Graph API
+  (`POST /api/v3/search/all`, o mesmo endpoint da pesquisa do site):
+  `extractor.search_all()` devolve `SearchOutcome` com secções separadas, com
+  fallback para a pesquisa SSR de faixas se a Graph falhar.
+- **UI web**: seletor de tipo na pesquisa (Tudo/Faixas/Álbuns/Playlists) e
+  resultados agrupados; `GET /api/search?type=all|song|album|playlist`
+  (mantendo `results` = faixas por compatibilidade).
+- **CLI**: `search --type song|album|playlist|all` com tabelas agrupadas ou
+  JSON por secção (o padrão continua a ser só faixas).
+
 ## [0.4.2] - 2026-12-08
 
 ### Corrigido

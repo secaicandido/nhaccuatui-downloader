@@ -4,6 +4,7 @@ from nhaccuatui_downloader.exceptions import (
     ContentNotFoundError,
     ContentUnavailableError,
     ExtractionError,
+    NhacCuaTuiError,
 )
 from nhaccuatui_downloader.extractor import NctExtractor, select_stream
 from nhaccuatui_downloader.models import StreamOption
@@ -163,6 +164,79 @@ def test_get_song_graph_fallback_includes_status1_streams():
     by_quality = {s.quality: s for s in song.streams}
     assert by_quality["128"].file_size == 2949120
     assert by_quality["lossless"].only_vip is True
+
+
+class _SearchGraphClient:
+    def get_graph_json_post(self, path, params=None, body=None):  # pragma: no cover
+        raise AssertionError("nome do metodo errado")
+
+    def post_graph_json(self, path, params=None, body=None):
+        assert path == "/api/v3/search/all"
+        assert (body or {}).get("keyword") == "Museu"
+        return {
+            "songs": [
+                {
+                    "key": "SONGKEY0001",
+                    "name": "Faixa Um",
+                    "artistName": "Artista Um",
+                    "duration": 200,
+                }
+            ],
+            "albums": [
+                {
+                    "key": "ALBUMKEY777",
+                    "name": "Museu",
+                    "artistName": "",
+                    "listArtist": [],
+                    "description": "Artist: Trono Oficial, Sizy<br>bio",
+                    "totalSongs": 10,
+                    "image": "https://image-cdn.nct.vn/album/x_300.jpg",
+                    "isAlbum": True,
+                }
+            ],
+            "playlists": [
+                {
+                    "key": "PLAYKEY9999",
+                    "name": "Mix Manhã",
+                    "listArtist": [{"name": "DJ Teste"}],
+                    "totalSongs": 12,
+                },
+                {
+                    "key": "ALBUMEMPLAY1",
+                    "name": "Disco Disfarçado",
+                    "isAlbum": True,
+                    "totalSongs": 8,
+                },
+            ],
+        }
+
+
+def test_search_all_typed_results():
+    outcome = NctExtractor(_SearchGraphClient()).search_all("Museu", limit=10)  # type: ignore[arg-type]
+    assert [s.key for s in outcome.songs] == ["SONGKEY0001"]
+    assert [a.key for a in outcome.albums] == ["ALBUMKEY777", "ALBUMEMPLAY1"]
+    album = outcome.albums[0]
+    assert album.kind == "album"
+    assert album.url == "https://www.nhaccuatui.com/album/ALBUMKEY777"
+    assert album.artist == "Trono Oficial, Sizy"
+    assert album.total_songs == 10
+    assert [p.key for p in outcome.playlists] == ["PLAYKEY9999"]
+    assert outcome.playlists[0].artist == "DJ Teste"
+
+
+def test_search_all_falls_back_to_ssr_songs():
+    from conftest import fixture_html
+
+    class FallbackClient:
+        def get_text(self, url: str) -> str:
+            return fixture_html("song.html")
+
+        def post_graph_json(self, path, params=None, body=None):
+            raise NhacCuaTuiError("graph down")
+
+    outcome = NctExtractor(FallbackClient()).search_all("bài mẫu", limit=10)  # type: ignore[arg-type]
+    assert {s.key for s in outcome.songs} == {"FAKEKEY1234", "RELKEY00001"}
+    assert outcome.albums == [] and outcome.playlists == []
 
 
 def test_search_returns_songs(router_client):

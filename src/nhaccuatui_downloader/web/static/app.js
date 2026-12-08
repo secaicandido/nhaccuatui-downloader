@@ -229,18 +229,35 @@ async function refreshJobs() {
   } catch (_) { /* servidor a arrancar/contexto offline */ }
 }
 
+function searchSection(title, items, renderItem) {
+  if (!items || !items.length) return "";
+  return `<li class="search-section">${escapeHtml(title)}</li>` + items.map(renderItem).join("");
+}
+
 async function doSearch(event) {
   event.preventDefault();
   const query = $("searchInput").value.trim();
   if (!query) return;
   const box = $("searchResults");
   box.innerHTML = "";
+  const type = $("searchType").value;
   try {
-    const data = await apiJson(`/api/search?q=${encodeURIComponent(query)}&limit=8`);
-    box.innerHTML = data.results.map((r) => `
+    const data = await apiJson(
+      `/api/search?q=${encodeURIComponent(query)}&limit=8&type=${encodeURIComponent(type)}`);
+    const songItem = (r) => `
       <li><button type="button" data-url="${escapeHtml(r.url)}">
-        ${escapeHtml(r.title)} <span class="meta">${escapeHtml(r.artist || "")} · ${fmtDuration(r.duration_seconds)}</span>
-      </button></li>`).join("") || '<li class="hint">Sem resultados.</li>';
+        🎵 ${escapeHtml(r.title)} <span class="meta">${escapeHtml(r.artist || "")} · ${fmtDuration(r.duration_seconds)}</span>
+      </button></li>`;
+    const collectionItem = (icon) => (c) => `
+      <li><button type="button" data-url="${escapeHtml(c.url)}">
+        ${icon} ${escapeHtml(c.title)}
+        <span class="meta">${escapeHtml(c.artist || "")}${c.total_songs != null ? ` · ${c.total_songs} faixas` : ""}</span>
+      </button></li>`;
+    box.innerHTML =
+      searchSection("Faixas", data.songs, songItem) +
+      searchSection("Álbuns", data.albums, collectionItem("📀")) +
+      searchSection("Playlists", data.playlists, collectionItem("📂")) ||
+      '<li class="hint">Sem resultados.</li>';
     box.querySelectorAll("[data-url]").forEach((button) => {
       button.addEventListener("click", () => {
         $("urlInput").value = button.dataset.url;

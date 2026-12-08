@@ -106,3 +106,25 @@ class SearchResult:
     url: str
     artist: str | None = None
     duration_seconds: int | None = None
+
+
+@dataclass(slots=True)
+class SearchCollectionResult:
+    """Álbum ou playlist encontrado na pesquisa da plataforma."""
+
+    kind: str  # "album" | "playlist"
+    key: str
+    title: str
+    url: str
+    artist: str = ""
+    image_url: str | None = None
+    total_songs: int | None = None
+
+
+@dataclass(slots=True)
+class SearchOutcome:
+    """Resultado tipado de uma pesquisa (faixas + álbuns + playlists)."""
+
+    songs: list[SearchResult] = field(default_factory=list)
+    albums: list[SearchCollectionResult] = field(default_factory=list)
+    playlists: list[SearchCollectionResult] = field(default_factory=list)

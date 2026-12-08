@@ -15,6 +15,41 @@ MP3_BYTES = (b"\xff\xfb\x90\x00" + b"\x00" * 413) * 10
 
 
 def web_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v3/search/all":
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {
+                    "songs": [
+                        {
+                            "key": "FAKEKEY1234",
+                            "name": "Bài Hát Mẫu",
+                            "artistName": "Nghệ Sĩ Mẫu",
+                            "duration": 200,
+                        }
+                    ],
+                    "albums": [
+                        {
+                            "key": "ALBUMKEY777",
+                            "name": "Museu",
+                            "artistName": "Trono Oficial",
+                            "totalSongs": 10,
+                            "isAlbum": True,
+                            "image": "https://image-cdn.nct.vn/album/x_300.jpg",
+                        }
+                    ],
+                    "playlists": [
+                        {
+                            "key": "PLAYKEY9999",
+                            "name": "Mix Manhã",
+                            "artistName": "DJ Teste",
+                            "totalSongs": 12,
+                        }
+                    ],
+                },
+            },
+        )
     host = request.url.host or ""
     if host in {"api.deezer.com", "itunes.apple.com", "lrclib.net", "musicbrainz.org"}:
         return httpx.Response(404, json={})
@@ -55,6 +90,20 @@ def test_search_endpoint(client_and_app):
     assert response.status_code == 200
     keys = {r["key"] for r in response.json()["results"]}
     assert "FAKEKEY1234" in keys
+
+
+def test_search_typed_sections_and_filter(client_and_app):
+    client, _tmp = client_and_app
+    data = client.get("/api/search", params={"q": "Museu"}).json()
+    assert data["albums"][0]["url"] == "https://www.nhaccuatui.com/album/ALBUMKEY777"
+    assert data["albums"][0]["total_songs"] == 10
+    assert data["playlists"][0]["title"] == "Mix Manhã"
+    assert data["results"][0]["key"] == "FAKEKEY1234"
+
+    only_albums = client.get("/api/search", params={"q": "Museu", "type": "album"}).json()
+    assert only_albums["albums"] and only_albums["songs"] == [] and only_albums["playlists"] == []
+
+    assert client.get("/api/search", params={"q": "x", "type": "video"}).status_code == 400
 
 
 def test_preview_and_export(client_and_app):

@@ -675,12 +675,18 @@ def _write_text_output(path: Path, content: str) -> Path:
     return path
 
 
-@app.command(help="Busca músicas no NhacCuaTui e lista título/artista/duração.")
+@app.command(help="Busca faixas, álbuns e playlists no NhacCuaTui.")
 def search(
     query: list[str] = typer.Argument(..., help="Texto da busca (pode ter espaços)."),
-    limit: int = typer.Option(10, "--limit", "-n", min=1, max=50, help="Máximo de resultados."),
+    limit: int = typer.Option(10, "--limit", "-n", min=1, max=50, help="Máximo por tipo."),
     as_json: bool = typer.Option(False, "--json", help="Saída JSON."),
+    search_type: str = typer.Option(
+        "song", "--type", help="song (padrão), album, playlist ou all."
+    ),
 ) -> None:
+    if search_type not in {"song", "album", "playlist", "all"}:
+        err_console.print("[red]✗ --type inválido. Use song, album, playlist ou all.[/red]")
+        raise typer.Exit(2)
     text = " ".join(query).strip()
     if not text:
         err_console.print("[red]✗ Consulta vazia.[/red]")
@@ -688,43 +694,103 @@ def search(
     settings = _settings_with()
     try:
         with _build_client(settings) as client:
-            results = NctExtractor(client).search(text, limit=limit)
+            outcome = NctExtractor(client).search_all(text, limit=limit)
     except NhacCuaTuiError as exc:
         err_console.print(f"[red]✗ {exc}[/red]")
         raise typer.Exit(1) from exc
+    songs = outcome.songs if search_type in {"song", "all"} else []
+    albums = outcome.albums if search_type in {"album", "all"} else []
+    playlists = outcome.playlists if search_type in {"playlist", "all"} else []
+
+    def song_dict(r) -> dict:  # type: ignore[no-untyped-def]
+        return {
+            "key": r.key,
+            "title": r.title,
+            "artist": r.artist,
+            "duration_seconds": r.duration_seconds,
+            "url": r.url,
+        }
+
+    def collection_dict(c) -> dict:  # type: ignore[no-untyped-def]
+        return {
+            "kind": c.kind,
+            "key": c.key,
+            "title": c.title,
+            "artist": c.artist,
+            "image_url": c.image_url,
+            "total_songs": c.total_songs,
+            "url": c.url,
+        }
+
     if as_json:
-        typer.echo(
-            json.dumps(
-                [
+        if search_type == "song":
+            typer.echo(json.dumps([song_dict(r) for r in songs], ensure_ascii=False, indent=2))
+        else:
+            typer.echo(
+                json.dumps(
                     {
-                        "key": r.key,
-                        "title": r.title,
-                        "artist": r.artist,
-                        "duration_seconds": r.duration_seconds,
-                        "url": r.url,
-                    }
-                    for r in results
-                ],
-                ensure_ascii=False,
-                indent=2,
+                        "songs": [song_dict(r) for r in songs],
+                        "albums": [collection_dict(c) for c in albums],
+                        "playlists": [collection_dict(c) for c in playlists],
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                )
             )
-        )
         return
-    table = Table(title=f"Busca: {text}")
-    table.add_column("#", justify="right")
-    table.add_column("Música")
-    table.add_column("Artista")
-    table.add_column("Duração")
-    table.add_column("URL")
-    for i, result in enumerate(results, start=1):
-        table.add_row(
-            str(i),
-            result.title,
-            result.artist or "--",
-            format_duration(result.duration_seconds),
-            result.url,
-        )
-    console.print(table)
+    if search_type == "song":
+        table = Table(title=f"Busca: {text}")
+        table.add_column("#", justify="right")
+        table.add_column("Música")
+        table.add_column("Artista")
+        table.add_column("Duração")
+        table.add_column("URL")
+        for i, result in enumerate(songs, start=1):
+            table.add_row(
+                str(i),
+                result.title,
+                result.artist or "--",
+                format_duration(result.duration_seconds),
+                result.url,
+            )
+        console.print(table)
+        return
+    if songs:
+        table = Table(title=f"🎵 Faixas — {text}")
+        table.add_column("#", justify="right")
+        table.add_column("Música")
+        table.add_column("Artista")
+        table.add_column("Duração")
+        table.add_column("URL")
+        for i, result in enumerate(songs, start=1):
+            table.add_row(
+                str(i),
+                result.title,
+                result.artist or "--",
+                format_duration(result.duration_seconds),
+                result.url,
+            )
+        console.print(table)
+    for label, items in (("📀 Álbuns", albums), ("📂 Playlists", playlists)):
+        if not items:
+            continue
+        table = Table(title=f"{label} — {text}")
+        table.add_column("#", justify="right")
+        table.add_column("Título")
+        table.add_column("Artista")
+        table.add_column("Faixas")
+        table.add_column("URL")
+        for i, item in enumerate(items, start=1):
+            table.add_row(
+                str(i),
+                item.title,
+                item.artist or "--",
+                str(item.total_songs) if item.total_songs is not None else "--",
+                item.url,
+            )
+        console.print(table)
+    if not songs and not albums and not playlists:
+        err_console.print(f"[yellow]Sem resultados para “{text}”.[/yellow]")
 
 
 @app.command(help="Abre a interface web local (browser) para baixar com preview e progresso.")
