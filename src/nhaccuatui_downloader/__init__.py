@@ -45,7 +45,7 @@ from .extractor import NctExtractor, select_stream
 from .models import ChartInfo, PlaylistInfo, SearchResult, Song, SongRef, StreamOption
 from .urls import normalize_input
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 __all__ = [
     "__version__",

@@ -33,6 +33,25 @@ def test_version():
     assert __version__ in result.output
 
 
+def test_main_py_entrypoint():
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    assert (root / "main.py").is_file()
+    assert (root / "run.sh").is_file()
+    completed = subprocess.run(
+        [sys.executable, "main.py", "--version"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert completed.returncode == 0
+    assert __version__ in completed.stdout
+
+
 def test_info_shows_metadata_without_signed_url(patched_client):
     result = runner.invoke(app, ["info", SONG_URL])
     assert result.exit_code == 0, result.output

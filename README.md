@@ -2,7 +2,30 @@
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-blue) ![License: MIT](https://img.shields.io/badge/License-MIT-green) ![CI](https://github.com/actions/workflow/status/placeholder/ci/badge.svg)
 
-CLI e biblioteca Python para baixar **músicas, vídeos e playlists/álbuns do [NhacCuaTui](https://www.nhaccuatui.com)**, com retomada de download, seleção de qualidade (128/320 kbps/lossless), metadados ID3 opcionais e saída limpa para scripts.
+CLI e biblioteca Python para baixar **músicas, vídeos e playlists/álbuns do [NhacCuaTui](https://www.nhaccuatui.com)**, com retomada de download, seleção de qualidade (128/320 kbps/lossless), metadados completos embutidos e saída limpa para scripts.
+
+## ▶️ Rodar em 30 segundos (sem instalar nada à mão)
+
+Abra um terminal **nesta pasta** e rode:
+
+```bash
+cd /home/administradorzone/Documentos/nhaccuatui-downloader
+./run.sh --help
+./run.sh download "https://www.nhaccuatui.com/song/kw18GUIa7Mxb" --quality 320
+./run.sh info <URL>              # ver metadados/qualidades
+./run.sh search "nome da música"
+```
+
+O `./run.sh` cria a `.venv/` e instala tudo sozinho na primeira vez. Alternativas equivalentes:
+
+```bash
+source .venv/bin/activate        # ativar a venv (prompt mostra (.venv))
+nhaccuatui-downloader download <URL>
+
+python main.py download <URL>    # também funciona, com a venv ativada
+```
+
+> ⚠️ `comando não encontrado: nhaccuatui-downloader` = a venv não está ativada — use `./run.sh ...` ou `source .venv/bin/activate` primeiro. Não tente com o `python3` do sistema: faltam as dependências (httpx/typer/…), que só existem dentro da `.venv`.
 
 > ⚠️ **Aviso sobre direitos autorais:** baixe apenas conteúdo que você tem o direito de baixar (ex.: música sob licença que permite, gravação própria, domínio público) ou que esteja publicamente acessível para uso pessoal conforme os Termos do NhacCuaTui e a lei local. Este projeto **não contorna VIP, login, CAPTCHA nem DRM**: se uma qualidade é VIP, ele avisa e para — a menos que você forneça a *sua própria* sessão (`NCT_COOKIE`) para conteúdo ao qual sua conta já tem acesso.
 
@@ -182,6 +205,7 @@ Ver [CONTRIBUTING.md](CONTRIBUTING.md). A CI roda lint + testes em Python 3.10�
 
 | Sintoma | O que fazer |
 |---|---|
+| `nhaccuatui-downloader: comando não encontrado` / `No module named 'typer'` | Você está sem a venv ativada ou usando o Python do sistema. Rode `./run.sh ...` a partir da pasta do projeto (ele cria a venv e instala tudo), ou `source .venv/bin/activate` antes do comando. |
 | `Conteúdo não encontrado (404)` | A música foi removida do catálogo ou a chave está errada. Confira a URL no navegador. |
 | `Todas as qualidades desta música são VIP` | Esperado: a qualidade só existe para assinantes. Use `--quality 128` se houver versão pública, ou a sua sessão via `NCT_COOKIE` para conteúdo da sua conta. |
 | `Não foi possível extrair o stream` | O site mudou o HTML. Rode `info <URL> --json`, ajuste `NCT_USER_AGENT` se houver bloqueio, e abra uma issue com a saída (sem URLs assinadas/cookie). |

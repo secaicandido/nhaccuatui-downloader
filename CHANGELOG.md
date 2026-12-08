@@ -2,6 +2,14 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.3.1] - 2026-12-08
+
+### Adicionado
+
+- `run.sh`: arranque em 1 comando — cria `.venv/` e instala o projeto sozinho na primeira vez (`./run.sh download <URL>`).
+- `main.py` na raiz: `python main.py <comando>` a partir da pasta do projeto (com a venv ativada).
+- README com seção "Rodar em 30 segundos" e troubleshooting para `comando não encontrado` / dependências do Python do sistema.
+
 ## [0.3.0] - 2026-12-08
 
 ### Adicionado (metadados completos, como no spotify-downloader)

@@ -197,10 +197,7 @@ def test_embed_metadata_flac_and_m4a(tmp_path):
     assert flac_tags["lyrics"] == ["Letra FLAC"]
     assert flac_tags.pictures and flac_tags.pictures[0].mime == "image/png"
     # Reembutir substitui a capa em vez de acumular uma segunda imagem.
-    assert (
-        embed_metadata(flac_path, song, cover_bytes=b"\x89PNG\r\n\x1a\nother")
-        is True
-    )
+    assert embed_metadata(flac_path, song, cover_bytes=b"\x89PNG\r\n\x1a\nother") is True
     assert len(MutagenFile(str(flac_path)).pictures) == 1
 
     m4a_path = tmp_path / "faixa.m4a"
