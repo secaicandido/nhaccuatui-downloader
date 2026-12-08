@@ -1,0 +1,8 @@
+# Normaliza fins de linha: LF no repositório e no checkout (Linux/macOS/Windows).
+* text=auto eol=lf
+
+# Fixtures e binários nunca devem sofrer conversão de texto.
+*.html binary
+*.jpg binary
+*.png binary
+*.ico binary

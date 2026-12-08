@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Segurança
+    url: https://github.com/secaicandido/nhaccuatui-downloader/blob/main/docs/SECURITY.md
+    about: Ver o modelo de ameaças e como relatar sem segredos/URLs assinadas.
+  - name: Problemas frequentes
+    url: https://github.com/secaicandido/nhaccuatui-downloader/blob/main/docs/TROUBLESHOOTING.md
+    about: Consulte a FAQ antes de abrir uma issue.

@@ -9,7 +9,7 @@ description = "CLI e biblioteca Python para baixar músicas e playlists do NhacC
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-authors = [{ name = "NhacCuaTui Downloader contributors" }]
+authors = [{ name = "secaicandido" }]
 keywords = ["nhaccuatui", "nct", "downloader", "cli", "mp3", "playlist"]
 classifiers = [
     "Environment :: Console",
@@ -46,7 +46,9 @@ nhaccuatui-downloader = "nhaccuatui_downloader.cli:main"
 nct-download = "nhaccuatui_downloader.cli:main"
 
 [project.urls]
-Homepage = "https://www.nhaccuatui.com"
+Homepage = "https://github.com/secaicandido/nhaccuatui-downloader"
+Repository = "https://github.com/secaicandido/nhaccuatui-downloader"
+Issues = "https://github.com/secaicandido/nhaccuatui-downloader/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/nhaccuatui_downloader"]
