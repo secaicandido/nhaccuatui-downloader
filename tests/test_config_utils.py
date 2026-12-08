@@ -109,6 +109,9 @@ def test_embed_metadata_mp3_full_tags(tmp_path):
         release_date="2026-02-28",
         composer="Compositor Teste",
         publisher="BELIEVE MUSIC",
+        label="Label Teste",
+        copyright="℗ 2026 Label Teste",
+        original_date="2026-02-25",
         lyrics="Lời bài hát mẫu",
         page_url="https://www.nhaccuatui.com/song/FAKEKEY1234",
         isrc="VNTEST123456",
@@ -138,7 +141,9 @@ def test_embed_metadata_mp3_full_tags(tmp_path):
     assert text("TDRC") == "2026-02-28"
     assert text("TRCK") == "3/10"
     assert text("TCOM") == "Compositor Teste"
-    assert text("TPUB") == "BELIEVE MUSIC"
+    assert text("TPUB") == "Label Teste"  # label editorial manda sobre a distribuidora
+    assert text("TCOP") == "℗ 2026 Label Teste"
+    assert text("TDOR") == "2026-02-25"
     assert text("TSRC") == "VNTEST123456"
     assert text("TBPM") == "120"
     uslt_key = next(k for k in tags if k.startswith("USLT"))
@@ -249,8 +254,33 @@ def test_embed_metadata_clean_slate_removes_watermarks(tmp_path):
     assert embed_metadata(path, song) is True
     tags = ID3(str(path))
     assert str(tags["TIT2"].text[0]) == "Título Novo"
+    assert "TPE2" not in tags  # sem artista-de-álbum conhecido: omite, não inventa
     assert "TALB" not in tags  # watermark removido (sem álbum conhecido)
     assert "TENC" not in tags  # folha limpa: nada do ficheiro original fica
+
+
+def test_embed_metadata_converts_webp_cover_to_jpeg(tmp_path):
+    from mutagen.id3 import ID3
+
+    from nhaccuatui_downloader.metadata import embed_metadata
+    from nhaccuatui_downloader.models import Song
+
+    pillow_image = pytest.importorskip("PIL.Image")
+    import io
+
+    buffer = io.BytesIO()
+    pillow_image.new("RGB", (8, 8), (200, 30, 30)).save(buffer, "WEBP")
+    webp_bytes = buffer.getvalue()
+    assert webp_bytes[:4] == b"RIFF"
+
+    path = tmp_path / "cover.mp3"
+    path.write_bytes(_minimal_mp3_bytes())
+    song = Song(key="COVERKEY123", title="T", artist="A", artists=["A"])
+    assert embed_metadata(path, song, cover_bytes=webp_bytes) is True
+    tags = ID3(str(path))
+    apic_key = next(k for k in tags if k.startswith("APIC"))
+    assert tags[apic_key].mime == "image/jpeg"
+    assert tags[apic_key].data[:2] == b"\xff\xd8"  # JPEG, legível em todo o lado
 
 
 def test_embed_metadata_never_raises(tmp_path):

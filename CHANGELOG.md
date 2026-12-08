@@ -2,6 +2,27 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.7.0] - 2026-12-08
+
+### Corrigido (metadados, padrão companion do spotify-downloader)
+
+- **Artista-do-álbum**: já não é derivado do primeiro artista participante —
+  só é gravado quando o álbum o declara ou quando o álbum da fonte confere
+  fortemente; desconhecido fica ausente em vez de errado.
+- **Capa**: as capas do NCT são WebP com extensão `.jpg` (invisíveis em
+  muitos players) — agora são convertidas para JPEG ao embutir (Pillow),
+  com fallback _1000 → _300 no download da capa.
+- **Data de lançamento**: a data oficial (iTunes/Deezer, match estrito) vai
+  para TDRC e a data do NCT fica em TDOR quando difere.
+- **Copyright e label separados**: TCOP vem do `collectionCopyright` do
+  iTunes (lookup); TPUB usa o label editorial (Deezer) antes da
+  distribuidora/editora do NCT.
+- **Letra**: endpoint Graph `/song/lyric/detail?songKey=` como fonte NCT e
+  LRCLIB resiliente por etapa (um 404 no `/get` já não mata o `/search`);
+  idioma real da fonte (ex.: `pt`→`por`) em vez de `vie` fixo.
+- **Compositor**: MusicBrainz aceita também relações diretas no recording e
+  rejeita durações incompatíveis; Deezer/iTunes com matching estrito.
+
 ## [0.6.1] - 2026-12-08
 
 ### Corrigido (padrão de metadados do companion do spotify-downloader)

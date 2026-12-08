@@ -203,6 +203,112 @@ def test_enrich_lrclib_language_maps_to_id3_code():
     assert enriched.language == "por"
 
 
+def test_enrich_official_date_wins_and_nct_date_becomes_original():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com/search" in url:
+            return {"data": []}
+        if "itunes.apple.com/search" in url:
+            return {
+                "results": [
+                    {
+                        "trackName": "Bài Hát Mẫu",
+                        "artistName": "Nghệ Sĩ Mẫu",
+                        "collectionName": "Album Mẫu",
+                        "collectionId": 4242,
+                        "releaseDate": "2026-02-26T12:00:00Z",
+                        "trackTimeMillis": 200000,
+                        "trackNumber": 1,
+                    }
+                ]
+            }
+        if "itunes.apple.com/lookup" in url:
+            return {
+                "results": [
+                    {
+                        "wrapperType": "collection",
+                        "collectionCopyright": "℗ 2026 Label Oficial",
+                    }
+                ]
+            }
+        if "lrclib" in url or "musicbrainz" in url:
+            return {}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(
+        base_song(release_date="2026-02-28", album_artist="")
+    )
+    assert enriched.release_date == "2026-02-26"  # iTunes (oficial) manda
+    assert enriched.original_date == "2026-02-28"  # data NCT preservada como original
+    assert enriched.copyright == "℗ 2026 Label Oficial"
+
+
+def test_enrich_album_artist_not_derived_from_participants():
+    def fetch(url: str, headers=None):
+        if "api.deezer.com/search" in url:
+            return {
+                "data": [
+                    {
+                        "id": 777,
+                        "title": "Bài Hát Mẫu",
+                        "duration": 200,
+                        "artist": {"name": "Nghệ Sĩ Mẫu"},
+                        "album": {"id": 888, "title": "Coletânea de Verão"},
+                    }
+                ]
+            }
+        if "api.deezer.com/track/777" in url:
+            return {
+                "id": 777,
+                "track_position": 9,
+                "disk_number": 2,
+                "album": {"id": 888, "title": "Coletânea de Verão"},
+                "contributors": [{"name": "Nghệ Sĩ Mẫu", "role": "Main"}],
+            }
+        if "api.deezer.com/album/888" in url:
+            return {
+                "id": 888,
+                "title": "Coletânea de Verão",
+                "nb_tracks": 20,
+                "contributors": [{"name": "Vários Artistas", "role": "Main"}],
+            }
+        if "lrclib" in url or "musicbrainz" in url or "itunes" in url:
+            return {"results": []} if "itunes" in url else {}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(album_artist=""))
+    # Álbum da fonte != álbum conhecido ("Album Mẫu"): nem artista-do-álbum
+    # nem posição na faixa são importados de um lançamento diferente.
+    assert enriched.album_artist == ""
+    assert enriched.track_number is None
+    assert enriched.disc_number is None
+
+
+def test_enrich_lrclib_get_404_falls_back_to_search():
+    def fetch(url: str, headers=None):
+        if "lrclib.net/api/get" in url:
+            raise RuntimeError("404")
+        if "lrclib.net/api/search" in url:
+            return [
+                {
+                    "trackName": "Bài Hát Mẫu",
+                    "artistName": "Nghệ Sĩ Mẫu",
+                    "albumName": "Album Mẫu",
+                    "duration": 200,
+                    "language": "vi",
+                    "plainLyrics": "Letra via search",
+                }
+            ]
+        if "api.deezer.com" in url:
+            return {"data": []}
+        if "itunes.apple.com" in url:
+            return {"results": []}
+        return {}
+
+    enriched = EnrichmentService(fetch).enrich(base_song(lyrics=None))
+    assert enriched.lyrics == "Letra via search"
+    assert enriched.language == "vie"
+
+
 def test_enrich_itunes_fallback_artwork_upgrade():
     def fetch(url: str, headers=None):
         if "api.deezer.com" in url:

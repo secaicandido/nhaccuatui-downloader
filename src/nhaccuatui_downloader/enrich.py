@@ -21,7 +21,7 @@ from urllib.parse import urlencode
 
 from .models import Song
 
-ENRICH_USER_AGENT = "nhaccuatui-downloader/0.6.1 (local CLI; python-httpx)"
+ENRICH_USER_AGENT = "nhaccuatui-downloader/0.7.0 (local CLI; python-httpx)"
 FetchJson = Callable[..., Any]
 
 _COMPOSER_ROLES = {"composer", "author", "writer", "lyricist"}
@@ -125,8 +125,8 @@ class EnrichmentService:
         enriched = replace(song, artists=list(song.artists))
         if not enriched.artists and enriched.artist:
             enriched.artists = [p.strip() for p in enriched.artist.split(",") if p.strip()]
-        if not enriched.album_artist and enriched.artists:
-            enriched.album_artist = enriched.artists[0]
+        # Sem album_artist declarado/confirmado, fica vazio: nunca derivar
+        # do primeiro artista participante.
 
         deezer = self._safe(self._deezer, enriched)
         itunes: dict[str, Any] = {}
@@ -177,8 +177,13 @@ class EnrichmentService:
         album_title = pick(deezer.get("album"), itunes.get("album"))
         if not song.album and album_title:
             song.album = str(album_title)
+        # Artista-do-álbum só de um álbum confiante — nunca derivar dos
+        # artistas participantes (feat./coletâneas têm álbum-artista próprio).
         if not song.album_artist:
-            song.album_artist = str(deezer.get("album_artist") or itunes.get("album_artist") or "")
+            if deezer_album_ok and deezer.get("album_artist"):
+                song.album_artist = str(deezer["album_artist"])
+            elif itunes_album_ok and itunes.get("album_artist"):
+                song.album_artist = str(itunes["album_artist"])
 
         genre = pick(deezer.get("genre"), itunes.get("genre"))
         if not song.genre and genre:
@@ -193,8 +198,20 @@ class EnrichmentService:
                 cover = str(itunes["cover_url"])
             if cover:
                 song.cover_url = cover
-        if not song.release_date:
-            song.release_date = str(pick(deezer.get("date"), itunes.get("date")) or "") or None
+        # Data de lançamento: a oficial (iTunes/Deezer, match estrito) manda
+        # no TDRC; a data do NCT fica como TDOR (original) quando difere —
+        # como no companion (TDRC=data oficial, TDOR=original_date).
+        source_date = str(pick(itunes.get("date"), deezer.get("date")) or "") or None
+        if source_date:
+            if not song.release_date:
+                song.release_date = source_date
+            elif source_date != song.release_date and not song.original_date:
+                song.original_date = song.release_date
+                song.release_date = source_date
+        if not song.label:
+            song.label = str(deezer.get("label") or "")
+        if not song.copyright:
+            song.copyright = str(itunes.get("copyright") or "")
         if song.track_number is None and deezer_album_ok and deezer.get("track_number") is not None:
             song.track_number = _as_int(deezer.get("track_number"))
         if song.total_tracks is None and deezer_album_ok and deezer.get("total_tracks") is not None:
@@ -340,6 +357,20 @@ class EnrichmentService:
                 best_score, best = score, item
         if best is None or best_score < 7.5:
             return {}
+        # Copyright (℗...) vem do item de coleção no lookup, como no companion.
+        copyright_text = str(best.get("collectionCopyright") or "")
+        if not copyright_text and best.get("collectionId"):
+            try:
+                lookup = self._fetch(
+                    "https://itunes.apple.com/lookup?"
+                    + urlencode({"id": best["collectionId"], "entity": "song"})
+                )
+                for item in (lookup or {}).get("results") or [] if isinstance(lookup, dict) else []:
+                    if isinstance(item, dict) and item.get("wrapperType") == "collection":
+                        copyright_text = str(item.get("collectionCopyright") or "")
+                        break
+            except Exception:
+                copyright_text = ""
         art_url = str(best.get("artworkUrl100") or "")
         if art_url:
             art_url = re.sub(r"/\d+x\d+bb\.(jpg|png)$", r"/1000x1000bb.\1", art_url)
@@ -361,6 +392,7 @@ class EnrichmentService:
             "explicit": best.get("trackExplicitness") == "explicit"
             or best.get("collectionExplicitness") == "explicit",
             "composer": best.get("composerName") or "",
+            "copyright": copyright_text,
         }
 
     def _score_track(
@@ -445,6 +477,15 @@ class EnrichmentService:
                 headers=headers,
             )
             for relation in (detail or {}).get("relations") or []:
+                # Relações diretas de compositor no recording (quando existem).
+                if (
+                    isinstance(relation, dict)
+                    and str(relation.get("type") or "").lower() in _COMPOSER_ROLES
+                ):
+                    direct_name = (relation.get("artist") or {}).get("name")
+                    if direct_name:
+                        composers = str(direct_name)
+                        break
                 work = relation.get("work") if isinstance(relation, dict) else None
                 if not work or not work.get("id"):
                     continue
@@ -484,18 +525,24 @@ class EnrichmentService:
             params["duration"] = song.duration_seconds
         lyrics = ""
         language: str | None = None
-        data = self._fetch("https://lrclib.net/api/get?" + urlencode(params), headers=headers)
+        try:
+            data = self._fetch("https://lrclib.net/api/get?" + urlencode(params), headers=headers)
+        except Exception:
+            data = None  # 404 do /get não pode matar a etapa de /search abaixo
         if isinstance(data, dict) and not data.get("instrumental"):
             lyrics = _text(data.get("plainLyrics")) or (
                 _strip_synced_lyrics(str(data.get("syncedLyrics") or ""))
             )
             language = _lang3(data.get("language"))
         if not lyrics:
-            results = self._fetch(
-                "https://lrclib.net/api/search?"
-                + urlencode({"track_name": title, "artist_name": artist}),
-                headers=headers,
-            )
+            try:
+                results = self._fetch(
+                    "https://lrclib.net/api/search?"
+                    + urlencode({"track_name": title, "artist_name": artist}),
+                    headers=headers,
+                )
+            except Exception:
+                results = None
             best: dict[str, Any] | None = None
             best_score = 0.0
             for item in results or [] if isinstance(results, list) else []:
