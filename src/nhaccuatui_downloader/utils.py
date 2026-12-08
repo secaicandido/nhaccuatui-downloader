@@ -82,6 +82,13 @@ def render_output_template(template: str, values: dict[str, object]) -> Path:
     return result
 
 
+def thumbnail_url(url: str | None) -> str | None:
+    """Versão pequena (_300) de uma capa _1000 do NCT, para listagens UI."""
+    if not url:
+        return None
+    return url.replace("_1000.", "_300.", 1) if "_1000." in url else url
+
+
 def infer_extension(url: str, content_type: str | None = None, *, default: str = "mp3") -> str:
     suffix = Path(urlsplit(url).path).suffix.lower().lstrip(".")
     if suffix in _KNOWN_EXTENSIONS:

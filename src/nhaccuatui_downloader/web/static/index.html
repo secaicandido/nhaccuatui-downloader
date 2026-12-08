@@ -37,6 +37,7 @@
       </label>
       <button type="submit" class="btn btn-secondary">Pesquisar</button>
     </form>
+    <div id="suggestionBox" class="suggestions" hidden role="listbox" aria-label="Sugestões de pesquisa"></div>
     <ul id="searchResults" class="search-results" aria-label="Resultados da pesquisa"></ul>
 
     <form id="downloadForm">
@@ -87,7 +88,7 @@
       <div class="table-wrap">
         <table>
           <thead><tr>
-            <th>#</th><th>Música</th><th>Artista</th><th>Duração</th><th>Qualidade</th><th>Tamanho</th>
+            <th><span class="sr-only">Capa</span></th><th>#</th><th>Música</th><th>Artista</th><th>Duração</th><th>Qualidade</th><th>Tamanho</th>
           </tr></thead>
           <tbody id="previewBody"></tbody>
         </table>

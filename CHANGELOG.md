@@ -2,6 +2,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [0.6.0] - 2026-12-08
+
+### Adicionado
+
+- **Capas nos resultados da UI**: thumbnails (_300) de faixas, álbuns e
+  playlists na pesquisa agrupada e na lista de preview (API passa a incluir
+  `image_url` nas faixas e nas entradas de preview; downloads continuam a
+  usar a capa _1000 embutida nos metadados).
+- **Sugestões de pesquisa**: ao focar/escrever na caixa de pesquisa, a UI
+  mostra termos em tendência (`/api/v3/search/top-key/list`) e artistas
+  correspondentes com capa e nº de faixas (secção `artists` do search/all),
+  via novo endpoint `GET /api/suggestions`.
+
 ## [0.5.0] - 2026-12-08
 
 ### Adicionado

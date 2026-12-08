@@ -31,6 +31,7 @@ from .exceptions import (
 from .models import (
     ChartInfo,
     PlaylistInfo,
+    SearchArtistResult,
     SearchCollectionResult,
     SearchOutcome,
     SearchResult,
@@ -41,7 +42,7 @@ from .models import (
 )
 from .nuxt import iter_nodes, parse_nuxt_data
 from .urls import NormalizedURL, canonical_song_url, canonical_url, key_from_href
-from .utils import parse_iso8601_duration
+from .utils import parse_iso8601_duration, thumbnail_url
 
 _MEDIA_URL_RE = re.compile(
     r"https?://[^\s\"'<>\\]+?\.(?:mp3|m4a|aac|ogg|opus|flac|mp4|m4v|webm|m3u8)"
@@ -665,6 +666,7 @@ class NctExtractor:
                             url=canonical_song_url(key),
                             artist=_artist_name(entry) or None,
                             duration_seconds=_as_int(entry.get("duration")),
+                            image_url=thumbnail_url(_cover_url(entry)),
                         )
                     )
                     if len(results) >= limit:
@@ -723,6 +725,7 @@ class NctExtractor:
                                 url=canonical_song_url(key),
                                 artist=_artist_name(entry) or None,
                                 duration_seconds=_as_int(entry.get("duration")),
+                                image_url=thumbnail_url(_cover_url(entry)),
                             )
                         )
             seen_collections: set[tuple[str, str]] = set()
@@ -743,12 +746,55 @@ class NctExtractor:
                         seen_collections.add(identity)
                         target = outcome.albums if result.kind == "album" else outcome.playlists
                         target.append(result)
+            for entry in data.get("artists") or []:
+                if isinstance(entry, dict) and _str_or_none(entry.get("name")):
+                    outcome.artists.append(
+                        SearchArtistResult(
+                            name=str(entry["name"]),
+                            key=str(entry.get("key") or ""),
+                            image_url=thumbnail_url(_cover_url(entry)),
+                            total_songs=_as_int(entry.get("totalSong") or entry.get("totalSongs")),
+                        )
+                    )
             outcome.songs = outcome.songs[:limit]
             outcome.albums = outcome.albums[:limit]
             outcome.playlists = outcome.playlists[:limit]
+            outcome.artists = outcome.artists[:limit]
             return outcome
         outcome.songs = self.search(query, limit=limit)
         return outcome
+
+    def suggestions(
+        self, query: str, limit: int = 10
+    ) -> tuple[list[str], list[SearchArtistResult]]:
+        """Sugestões para a caixa de pesquisa: termos em tendência + artistas.
+
+        Termos vêm de /api/v3/search/top-key/list (filtrados pela query);
+        artistas vêm da secção ``artists`` do search/all (com capa).
+        Best-effort: falhas devolvem listas vazias.
+        """
+        terms: list[str] = []
+        getter = getattr(self._client, "get_graph_json", None)
+        if callable(getter):
+            try:
+                data = getter("/api/v3/search/top-key/list", {})
+                raw = (data or {}).get("topKeyList") or [] if isinstance(data, dict) else []
+                normalized_query = query.strip().lower()
+                for item in raw:
+                    term = _str_or_none(item.get("key")) if isinstance(item, dict) else None
+                    if term and (not normalized_query or normalized_query in term.lower()):
+                        terms.append(term)
+                    if len(terms) >= limit:
+                        break
+            except NhacCuaTuiError:
+                terms = []
+        artists: list[SearchArtistResult] = []
+        if query.strip():
+            try:
+                artists = self.search_all(query.strip(), limit=3).artists
+            except NhacCuaTuiError:
+                artists = []
+        return terms, artists
 
     @staticmethod
     def _collection_search_result(entry: Any, kind: str) -> SearchCollectionResult | None:
@@ -775,7 +821,7 @@ class NctExtractor:
             title=title,
             url=canonical_url(kind, key),
             artist=artist,
-            image_url=_cover_url(entry),
+            image_url=thumbnail_url(_cover_url(entry)),
             total_songs=total,
         )
 

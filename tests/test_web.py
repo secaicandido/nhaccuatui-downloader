@@ -15,6 +15,14 @@ MP3_BYTES = (b"\xff\xfb\x90\x00" + b"\x00" * 413) * 10
 
 
 def web_handler(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v3/search/top-key/list":
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": {"topKeyList": [{"key": "Supercar"}, {"key": "Museu"}]},
+            },
+        )
     if request.url.path == "/api/v3/search/all":
         return httpx.Response(
             200,
@@ -27,6 +35,15 @@ def web_handler(request: httpx.Request) -> httpx.Response:
                             "name": "Bài Hát Mẫu",
                             "artistName": "Nghệ Sĩ Mẫu",
                             "duration": 200,
+                            "image": "https://image-cdn.nct.vn/song/fake_300.jpg",
+                        }
+                    ],
+                    "artists": [
+                        {
+                            "key": "2408090",
+                            "name": "Museu de Ciències",
+                            "image": "https://image-cdn.nct.vn/singer/museu_300.jpg",
+                            "totalSong": 42,
                         }
                     ],
                     "albums": [
@@ -106,6 +123,25 @@ def test_search_typed_sections_and_filter(client_and_app):
     assert client.get("/api/search", params={"q": "x", "type": "video"}).status_code == 400
 
 
+def test_search_results_include_cover_thumbnails(client_and_app):
+    client, _tmp = client_and_app
+    data = client.get("/api/search", params={"q": "Museu"}).json()
+    assert data["songs"][0]["image_url"] == "https://image-cdn.nct.vn/song/fake_300.jpg"
+    assert data["albums"][0]["image_url"] == "https://image-cdn.nct.vn/album/x_300.jpg"
+
+
+def test_suggestions_endpoint(client_and_app):
+    client, _tmp = client_and_app
+    trending = client.get("/api/suggestions").json()
+    assert "Supercar" in trending["terms"]
+
+    typed = client.get("/api/suggestions", params={"q": "Museu"}).json()
+    assert "Museu" in typed["terms"]
+    assert typed["artists"][0]["name"] == "Museu de Ciències"
+    assert typed["artists"][0]["image_url"].endswith("museu_300.jpg")
+    assert typed["artists"][0]["total_songs"] == 42
+
+
 def test_preview_and_export(client_and_app):
     client, _tmp = client_and_app
     preview = client.post("/api/preview", json={"url": SONG_URL, "quality": "best"})
@@ -114,6 +150,7 @@ def test_preview_and_export(client_and_app):
     assert data["total"] == 1
     assert data["entries"][0]["quality"] == "320"
     assert data["entries"][0]["url"] is not None
+    assert data["entries"][0]["image_url"].endswith("fake_300.jpg")
 
     copy = client.post("/api/export", json={"url": SONG_URL, "quality": "320", "format": "copy"})
     assert copy.status_code == 200

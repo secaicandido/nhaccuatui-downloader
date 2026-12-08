@@ -106,6 +106,15 @@ class SearchResult:
     url: str
     artist: str | None = None
     duration_seconds: int | None = None
+    image_url: str | None = None  # thumbnail (_300) para listagens UI
+
+
+@dataclass(slots=True)
+class SearchArtistResult:
+    name: str
+    key: str = ""
+    image_url: str | None = None
+    total_songs: int | None = None
 
 
 @dataclass(slots=True)
@@ -128,3 +137,4 @@ class SearchOutcome:
     songs: list[SearchResult] = field(default_factory=list)
     albums: list[SearchCollectionResult] = field(default_factory=list)
     playlists: list[SearchCollectionResult] = field(default_factory=list)
+    artists: list[SearchArtistResult] = field(default_factory=list)

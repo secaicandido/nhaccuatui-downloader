@@ -17,6 +17,7 @@ def _song(key: str, title: str, streams: list[StreamOption]) -> Song:
         title=title,
         artist="Artista Um",
         duration_seconds=180,
+        cover_url="https://image-cdn.nct.vn/song/um_1000.jpg",
         page_url=f"https://www.nhaccuatui.com/song/{key}",
         streams=streams,
     )
@@ -73,6 +74,7 @@ def test_resolve_listing_falls_back_quality_and_records_failures():
     assert listing.total == 3
     assert listing.available_count == 2
     # primeira: lossless exato; segunda: sem lossless -> melhor não-VIP (128)
+    assert listing.entries[0].image_url == "https://image-cdn.nct.vn/song/um_300.jpg"
     assert listing.entries[0].quality == "lossless"
     assert listing.entries[0].url is not None and listing.entries[0].url.endswith(".flac?st=1")
     assert listing.entries[1].quality == "128"

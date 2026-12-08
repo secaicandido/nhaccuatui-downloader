@@ -141,6 +141,40 @@ th { color: var(--muted); font-weight: 600; }
 .result-files a { color: var(--accent); }
 
 .footer { text-align: center; color: var(--muted); padding: 0 1rem 1.6rem; font-size: .88rem; }
+
+.thumb {
+  width: 44px; height: 44px; border-radius: 9px; object-fit: cover; flex: none;
+  background: #0d1626; border: 1px solid var(--border);
+}
+.thumb-sm { width: 40px; height: 40px; }
+.thumb-placeholder {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; border-radius: 9px; flex: none;
+  background: #0d1626; border: 1px solid var(--border); font-size: 1.05rem;
+}
+.search-results li button { display: flex; gap: .65rem; align-items: center; }
+.search-results button .text { flex: 1; }
+
+.suggestions {
+  margin-top: .55rem; background: #0d1626; border: 1px solid var(--border);
+  border-radius: 12px; padding: .65rem .75rem; max-height: 330px; overflow-y: auto;
+}
+.sugg-title {
+  color: var(--muted); font-size: .78rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; margin: .45rem 0 .4rem;
+}
+.sugg-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chip {
+  border: 1px solid var(--accent); color: var(--accent); background: transparent;
+  border-radius: 999px; padding: .28rem .7rem; cursor: pointer; font-size: .88rem;
+}
+.chip:hover { background: rgba(0, 211, 229, .12); }
+.sugg-row {
+  display: flex; gap: .65rem; align-items: center; width: 100%; text-align: left;
+  background: none; border: 0; color: var(--text); padding: .35rem; border-radius: 9px;
+  cursor: pointer; font-size: .95rem;
+}
+.sugg-row:hover { background: #16233b; }
 .sr-only {
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap;

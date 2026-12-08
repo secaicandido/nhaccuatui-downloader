@@ -122,6 +122,7 @@ def create_app(
                 "title": r.title,
                 "artist": r.artist,
                 "duration_seconds": r.duration_seconds,
+                "image_url": r.image_url,
                 "url": r.url,
             }
 
@@ -151,6 +152,27 @@ def create_app(
             "results": songs,
         }
 
+    @app.get("/api/suggestions")
+    def suggestions(q: str = "") -> dict[str, Any]:
+        """Termos em tendência (sem query) ou termos + artistas com capa."""
+        try:
+            with _client() as client:
+                terms, artists = NctExtractor(client).suggestions(q.strip())
+        except NhacCuaTuiError:
+            terms, artists = [], []
+        return {
+            "terms": terms,
+            "artists": [
+                {
+                    "name": a.name,
+                    "key": a.key,
+                    "image_url": a.image_url,
+                    "total_songs": a.total_songs,
+                }
+                for a in artists
+            ],
+        }
+
     @app.post("/api/preview")
     def preview(payload: PreviewRequest) -> dict[str, Any]:
         listing = _listing_or_400(payload.url, payload.quality)
@@ -169,6 +191,7 @@ def create_app(
                     "quality": e.quality,
                     "url": e.url,
                     "file_size": e.file_size,
+                    "image_url": e.image_url,
                     "error": e.error,
                 }
                 for e in listing.entries

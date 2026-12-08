@@ -34,6 +34,12 @@ function qualityBadge(quality) {
   return `<span class="badge-q">${escapeHtml(label)}</span>`;
 }
 
+function thumbImg(url, small) {
+  const cls = small ? "thumb thumb-sm" : "thumb";
+  if (!url) return `<span class="${cls} thumb-placeholder" aria-hidden="true">🎵</span>`;
+  return `<img class="${cls}" src="${escapeHtml(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`;
+}
+
 function showError(message) {
   const box = $("formError");
   box.textContent = message || "";
@@ -91,6 +97,7 @@ function renderPreview(data) {
   $("previewSection").hidden = false;
   $("previewBody").innerHTML = data.entries.map((e) => `
     <tr>
+      <td>${thumbImg(e.image_url, true)}</td>
       <td>${e.index}</td>
       <td>${escapeHtml(e.title)}</td>
       <td>${escapeHtml(e.artist || "--")}</td>
@@ -246,12 +253,14 @@ async function doSearch(event) {
       `/api/search?q=${encodeURIComponent(query)}&limit=8&type=${encodeURIComponent(type)}`);
     const songItem = (r) => `
       <li><button type="button" data-url="${escapeHtml(r.url)}">
-        🎵 ${escapeHtml(r.title)} <span class="meta">${escapeHtml(r.artist || "")} · ${fmtDuration(r.duration_seconds)}</span>
+        ${thumbImg(r.image_url)}
+        <span class="text">🎵 ${escapeHtml(r.title)} <span class="meta">${escapeHtml(r.artist || "")} · ${fmtDuration(r.duration_seconds)}</span></span>
       </button></li>`;
     const collectionItem = (icon) => (c) => `
       <li><button type="button" data-url="${escapeHtml(c.url)}">
-        ${icon} ${escapeHtml(c.title)}
-        <span class="meta">${escapeHtml(c.artist || "")}${c.total_songs != null ? ` · ${c.total_songs} faixas` : ""}</span>
+        ${thumbImg(c.image_url)}
+        <span class="text">${icon} ${escapeHtml(c.title)}
+        <span class="meta">${escapeHtml(c.artist || "")}${c.total_songs != null ? ` · ${c.total_songs} faixas` : ""}</span></span>
       </button></li>`;
     box.innerHTML =
       searchSection("Faixas", data.songs, songItem) +
@@ -266,6 +275,45 @@ async function doSearch(event) {
     });
   } catch (err) {
     showError(err.message);
+  }
+}
+
+function hideSuggestions() {
+  $("suggestionBox").hidden = true;
+}
+
+async function loadSuggestions() {
+  const query = $("searchInput").value.trim();
+  const box = $("suggestionBox");
+  try {
+    const data = await apiJson(`/api/suggestions?q=${encodeURIComponent(query)}`);
+    const terms = data.terms || [];
+    const artists = data.artists || [];
+    if (!terms.length && !artists.length) { hideSuggestions(); return; }
+    box.innerHTML =
+      (terms.length
+        ? `<div class="sugg-title">${query ? "Sugestões" : "🔥 Em tendência"}</div>
+           <div class="sugg-chips">${terms.map((t) =>
+             `<button type="button" class="chip" data-term="${escapeHtml(t)}">${escapeHtml(t)}</button>`).join("")}</div>`
+        : "") +
+      (artists.length
+        ? `<div class="sugg-title">Artistas</div>` + artists.map((a) => `
+           <button type="button" class="sugg-row" data-term="${escapeHtml(a.name)}">
+             ${thumbImg(a.image_url)}
+             <span>${escapeHtml(a.name)}<span class="meta">${a.total_songs != null ? ` · ${a.total_songs} faixas` : ""}</span></span>
+           </button>`).join("")
+        : "");
+    box.hidden = false;
+    box.querySelectorAll("[data-term]").forEach((button) => {
+      button.addEventListener("mousedown", (event) => {
+        event.preventDefault();
+        $("searchInput").value = button.dataset.term;
+        hideSuggestions();
+        document.getElementById("searchForm").requestSubmit();
+      });
+    });
+  } catch (_) {
+    hideSuggestions();
   }
 }
 
@@ -291,6 +339,16 @@ document.addEventListener("DOMContentLoaded", () => {
   $("urlInput").addEventListener("keydown", (event) => {
     if (event.key === "Enter") { event.preventDefault(); fetchPreview(); }
   });
+  let suggestTimer = null;
+  $("searchInput").addEventListener("focus", loadSuggestions);
+  $("searchInput").addEventListener("input", () => {
+    clearTimeout(suggestTimer);
+    suggestTimer = setTimeout(loadSuggestions, 350);
+  });
+  $("searchInput").addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideSuggestions();
+  });
+  $("searchInput").addEventListener("blur", () => setTimeout(hideSuggestions, 180));
   loadHealth();
   refreshJobs();
   setInterval(refreshJobs, 5000);

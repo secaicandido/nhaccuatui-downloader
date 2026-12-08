@@ -45,6 +45,7 @@ from .extractor import NctExtractor, select_stream
 from .models import (
     ChartInfo,
     PlaylistInfo,
+    SearchArtistResult,
     SearchCollectionResult,
     SearchOutcome,
     SearchResult,
@@ -54,7 +55,7 @@ from .models import (
 )
 from .urls import normalize_input
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [
     "__version__",
@@ -82,6 +83,7 @@ __all__ = [
     "ChartInfo",
     "SearchCollectionResult",
     "SearchOutcome",
+    "SearchArtistResult",
     "SearchResult",
     "StreamOption",
     "NhacCuaTuiError",
