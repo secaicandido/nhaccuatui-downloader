@@ -224,7 +224,16 @@ class Downloader:
                 "index": index if index is not None else "",
             },
         )
-        dest = (base / relative).with_suffix(f".{extension}")
+        # Não usar with_suffix: ele substitui tudo após o último ponto do
+        # nome (ex.: "feat. Leila" apagaria o resto do título). Anexar a
+        # extensão, removendo uma já presente no template.
+        dest = base / relative
+        name = dest.name
+        for known in ("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "mp4", "webm"):
+            if name.lower().endswith(f".{known}"):
+                name = name[: -(len(known) + 1)]
+                break
+        dest = dest.with_name(f"{name}.{extension}")
         self._ensure_within(dest, self.options.output_dir)
         return dest
 

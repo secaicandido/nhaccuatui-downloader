@@ -9,9 +9,11 @@ Regras de segurança aplicadas aqui:
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+import uuid
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from urllib.parse import urlsplit
+from typing import Any
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -52,6 +54,7 @@ class NctClient:
         if self.settings.cookie:
             headers["Cookie"] = self.settings.cookie
         self._transport = transport
+        self._graph_device_id = str(uuid.uuid4())
         self._client = httpx.Client(
             headers=headers,
             timeout=self.settings.timeout,
@@ -109,6 +112,45 @@ class NctClient:
                 )
             return response.text
         raise NhacCuaTuiError(f"Falha de rede ao acessar {url}: {last_exc}")  # pragma: no cover
+
+    def get_graph_json(self, path: str, params: Mapping[str, Any] | None = None) -> Any:
+        """GET na Graph API do NCT (mesma base que o site usa no browser).
+
+        Os cabeçalhos espelham o interceptor web do NCT (device-id, tempo,
+        idioma, os=web). Não é enviada assinatura X-sign: estes endpoints
+        de leitura respondem a pedidos com os headers acima. Devolve o
+        campo ``data`` do envelope ``{code, data}``.
+        """
+        if not path.startswith("/api/") or "://" in path:
+            raise InvalidURLError(f"Caminho Graph inválido: {path!r}")
+        timestamp = int(time.time() * 1000)
+        merged = {**(params or {}), "timestamp": timestamp}
+        url = f"https://graph.nhaccuatui.com{path}?{urlencode(merged)}"
+        headers = {
+            "Accept": "application/json",
+            "x-nct-deviceid": self._graph_device_id,
+            "x-nct-time": str(timestamp),
+            "x-nct-language": "vi",
+            "X-nct-uuid": self._graph_device_id,
+            "X-nct-userid": "0",
+            "X-nct-os": "web",
+            "X-nct-version": "1",
+        }
+        try:
+            response = self._client.get(url, headers=headers)
+            response.raise_for_status()
+            payload = response.json()
+        except httpx.HTTPError as exc:
+            raise NhacCuaTuiError(f"Falha ao consultar a Graph API ({path}): {exc}") from exc
+        except ValueError as exc:
+            raise NhacCuaTuiError(f"Resposta inválida da Graph API ({path}).") from exc
+        if not isinstance(payload, dict) or payload.get("code") != 0:
+            code = payload.get("code") if isinstance(payload, dict) else None
+            message = payload.get("msg") if isinstance(payload, dict) else None
+            raise NhacCuaTuiError(
+                f"A Graph API respondeu código {code} ({path}): {message or 'erro desconhecido'}"
+            )
+        return payload.get("data")
 
     def get_json_external(self, url: str, headers: dict[str, str] | None = None):
         """GET JSON em fontes de metadados, com cliente **sem cookie do NCT**.

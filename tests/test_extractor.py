@@ -90,6 +90,81 @@ def test_get_song_jsonld_fallback(router_client):
     assert song.streams and "legacy.mp3" in song.streams[0].url
 
 
+class _GraphStubClient:
+    """Detalhe SSR truncado; Graph API devolve album/musica completos."""
+
+    def __init__(self) -> None:
+        self.graph_calls: list[str] = []
+
+    def get_text(self, url: str) -> str:
+        return (
+            "<html><head><title>Museu -  - mp3 download | lyric - NhacCuaTui</title></head>"
+            "<body>Unavailable content</body></html>"
+        )
+
+    def get_graph_json(self, path: str, params=None):
+        self.graph_calls.append(path)
+        song = {
+            "key": "C9YjlVHUdJcE",
+            "name": "Poética Métrica",
+            "artistName": "Trono Oficial",
+            "duration": 180,
+            "streamURL": [
+                {
+                    "stream": "https://stream.nct.vn/fake/a.mp3?st=1",
+                    "download": "https://stream.nct.vn/fake/a.mp3?st=1&download=true",
+                    "type": "128",
+                    "status": 1,
+                    "onlyVIP": False,
+                },
+                {
+                    "stream": "https://stream.nct.vn/fake/a_hq.mp3?st=1",
+                    "type": "320",
+                    "status": 1,
+                    "onlyVIP": False,
+                },
+                {
+                    "stream": "https://stream.nct.vn/fake/a.flac?st=1",
+                    "type": "lossless",
+                    "status": 0,
+                    "onlyVIP": True,
+                },
+            ],
+            "qualityDownload": [
+                {"key": "128", "value": 128, "fileSize": 2949120},
+                {"key": "lossless", "value": 512, "fileSize": 29030400},
+            ],
+        }
+        if path.startswith("/api/v1/playlist/detail/"):
+            second = {**song, "key": "SECONDKEY123", "name": "Cashmere"}
+            return {"key": "7JTFGEzVIAVH", "name": "Museu", "listSong": [song, second]}
+        if path.startswith("/api/v1/song/detail/"):
+            return song
+        raise AssertionError(f"path inesperado: {path}")
+
+
+def test_get_playlist_graph_fallback_album_museu():
+    client = _GraphStubClient()
+    playlist = NctExtractor(client).get_playlist(  # type: ignore[arg-type]
+        normalize_input("https://www.nhaccuatui.com/album/7JTFGEzVIAVH")
+    )
+    assert playlist.title == "Museu"
+    assert [s.key for s in playlist.songs] == ["C9YjlVHUdJcE", "SECONDKEY123"]
+    assert client.graph_calls == ["/api/v1/playlist/detail/7JTFGEzVIAVH"]
+
+
+def test_get_song_graph_fallback_includes_status1_streams():
+    client = _GraphStubClient()
+    song = NctExtractor(client).get_song(  # type: ignore[arg-type]
+        normalize_input("https://www.nhaccuatui.com/song/C9YjlVHUdJcE")
+    )
+    assert song.extraction_source == "graph-api"
+    assert [s.quality for s in song.streams] == ["128", "320", "lossless"]
+    by_quality = {s.quality: s for s in song.streams}
+    assert by_quality["128"].file_size == 2949120
+    assert by_quality["lossless"].only_vip is True
+
+
 def test_search_returns_songs(router_client):
     results = NctExtractor(router_client).search("bài mẫu", limit=10)
     assert {r.key for r in results} == {"FAKEKEY1234", "RELKEY00001"}

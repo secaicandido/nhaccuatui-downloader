@@ -52,6 +52,8 @@ _SONG_LIKE_FIELDS = ("streamURL", "qualityDownload", "artistName", "duration", "
 class _TextClient(Protocol):
     def get_text(self, url: str) -> str: ...
 
+    def get_graph_json(self, path: str, params: Any = None) -> Any: ...
+
 
 def select_stream(streams: list[StreamOption], preference: str = "best") -> StreamOption:
     """Escolhe um stream respeitando a preferência de qualidade.
@@ -266,7 +268,7 @@ def _parse_stream_options(data: dict[str, Any]) -> list[StreamOption]:
     seen_urls: set[str] = set()
     for position, entry in enumerate(raw_streams):
         if isinstance(entry, str):
-            url, quality, only_vip, status, order = entry, "128", False, None, position
+            url, quality, only_vip, order = entry, "128", False, position
         elif isinstance(entry, dict):
             url = (
                 _str_or_none(entry.get("download"))
@@ -284,12 +286,12 @@ def _parse_stream_options(data: dict[str, Any]) -> list[StreamOption]:
                 or "128"
             )
             only_vip = bool(entry.get("onlyVIP") or entry.get("only_vip") or entry.get("vip"))
-            status = _as_int(entry.get("status"))
             order = _as_int(entry.get("order"))
         else:
             continue
-        if status not in (None, 0):
-            continue
+        # Nota: o campo "status" das entradas NÃO filtra disponibilidade —
+        # na Graph API, 128/320 vêm com status=1 e funcionam; quem valida
+        # é o servidor no download (403 → refresh de link).
         if url in seen_urls:
             continue
         seen_urls.add(url)
@@ -407,6 +409,11 @@ class NctExtractor:
                 fallback.lyrics = fallback.lyrics or metadata_song.lyrics
                 fallback.cover_url = fallback.cover_url or metadata_song.cover_url
             return fallback
+        graph_song = self._graph_song(normalized.key)
+        if graph_song is not None and graph_song.streams:
+            if metadata_song is not None and metadata_song.lyrics and not graph_song.lyrics:
+                graph_song.lyrics = metadata_song.lyrics
+            return graph_song
         homepage_song = self._song_from_homepage(normalized.key)
         if homepage_song is not None and homepage_song.streams:
             if metadata_song is not None and metadata_song.lyrics and not homepage_song.lyrics:
@@ -420,6 +427,77 @@ class NctExtractor:
             "Não foi possível extrair o stream desta página. O site pode ter "
             "mudado o formato; verifique com 'info --json' e a URL direta."
         )
+
+    def _graph_getter(self):
+        getter = getattr(self._client, "get_graph_json", None)
+        return getter if callable(getter) else None
+
+    def _graph_collection(
+        self, normalized: NormalizedURL
+    ) -> tuple[str | None, list[SongRef]] | None:
+        """Fallback Graph API para playlist/album/chart (mesmos endpoints
+        que o site usa: /api/v1/playlist/detail/{key} e /charts/{key})."""
+        getter = self._graph_getter()
+        if getter is None:
+            return None
+        if normalized.kind == "chart":
+            path = f"/api/v1/playlist/charts/{normalized.key}"
+            params: dict[str, Any] = {"pageindex": 1, "pagesize": 100, "key": normalized.key}
+        else:
+            path = f"/api/v1/playlist/detail/{normalized.key}"
+            params = {"pageindex": 1, "pagesize": 1000, "key": normalized.key}
+        try:
+            data = getter(path, params)
+        except NhacCuaTuiError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        entries: list[Any] = []
+        for field in ("listSong", "listSongs", "songs", "tracks", "items"):
+            candidate = data.get(field)
+            if isinstance(candidate, list) and candidate:
+                entries = candidate
+                break
+        refs: list[SongRef] = []
+        seen: set[str] = set()
+        for entry in entries:
+            if _is_song_dict(entry) and str(entry["key"]) != normalized.key:
+                key = str(entry["key"])
+                if key not in seen:
+                    seen.add(key)
+                    refs.append(
+                        SongRef(
+                            key=key,
+                            url=canonical_song_url(key),
+                            title=_str_or_none(entry.get("name")),
+                            artist=_artist_name(entry) or None,
+                            duration_seconds=_as_int(entry.get("duration")),
+                        )
+                    )
+        if not refs:
+            return None
+        if normalized.kind == "chart":
+            title = _str_or_none(data.get("titleDetail") or data.get("title") or data.get("name"))
+        else:
+            title = _str_or_none(data.get("name") or data.get("title"))
+        return title, refs
+
+    def _graph_song(self, key: str) -> Song | None:
+        """GET /api/v1/song/detail/{key} — dict completo com streams."""
+        getter = self._graph_getter()
+        if getter is None:
+            return None
+        try:
+            data = getter(f"/api/v1/song/detail/{key}", {"key": key})
+        except NhacCuaTuiError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        nested = data.get("songDetail")
+        song_data = nested if isinstance(nested, dict) and _is_song_dict(nested) else data
+        if not _is_song_dict(song_data):
+            return None
+        return _dict_to_song(song_data, canonical_song_url(key), "graph-api")
 
     def _song_from_homepage(self, key: str) -> Song | None:
         """Fallback resiliente: a discovery SSR traz dicts completos (com
@@ -529,6 +607,15 @@ class NctExtractor:
                         title=_str_or_none(anchor.get_text()) or None,
                     ),
                 )
+
+        # O dict-meta da própria coleção (key == chave da coleção, ex.: o
+        # álbum) não é uma música — pode ter sido colhido como song-like.
+        refs = [ref for ref in refs if ref.key != normalized.key]
+        if not refs:
+            graph = self._graph_collection(normalized)
+            if graph is not None:
+                graph_title, refs = graph
+                title = title or graph_title
 
         if title is None:
             og_title = self._meta_content(soup, "og:title")
