@@ -35,13 +35,33 @@ def _artists(song: Song) -> list[str]:
 
 
 def _album_artists(song: Song) -> list[str]:
+    # Só o artista-do-álbum declarado (álbum/fonte confiante). Nunca derivar
+    # do primeiro artista participante: feat./coletâneas têm álbum-artista
+    # próprio ou nenhum — e aí TPE2/albumartist fica ausente, não errado.
     values = _texts(song.album_artist)
     if len(values) == 1 and ", " in values[0]:
         values = [part.strip() for part in values[0].split(",") if part.strip()]
-    if values:
-        return values
-    artists = _artists(song)
-    return artists[:1] if artists else []
+    return values
+
+
+def _cover_for_embed(data: bytes) -> tuple[bytes, str]:
+    """Bytes+mime prontos para embutir; WebP vira JPEG (muitos players
+    ignoram capas WebP em APIC/Vorbis, embora a extensão diga .jpg)."""
+    mime = _image_mime(data)
+    if mime != "image/webp":
+        return data, mime
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        image = Image.open(BytesIO(data))
+        image.load()
+        out = BytesIO()
+        image.convert("RGB").save(out, "JPEG", quality=90)
+        return out.getvalue(), "image/jpeg"
+    except Exception:
+        return data, mime
 
 
 def embed_metadata(
@@ -96,6 +116,8 @@ def _embed_id3(
         TBPM,
         TCOM,
         TCON,
+        TCOP,
+        TDOR,
         TDRC,
         TIT2,
         TLAN,
@@ -144,6 +166,7 @@ def _embed_id3(
         # (muitos MP3 do NCT trazem a watermark "NhacCuaTui.com" como álbum).
         audio.delall("TALB")
     set_text(TDRC, song.release_date)
+    set_text(TDOR, song.original_date)
     number, total = _effective_track(song, track_number)
     if track_number is not None and total_tracks is not None:
         total = total_tracks
@@ -155,7 +178,9 @@ def _embed_id3(
         set_single(TPOS, f"{disc}/{discs}" if discs else str(disc))
     set_text(TCON, song.genre)
     set_text(TCOM, song.composer)
-    set_text(TPUB, song.publisher)
+    set_text(TCOP, song.copyright)
+    # TPUB = label editorial; a editora/distribuidora (publisher NCT) é reserva.
+    set_text(TPUB, song.label or song.publisher)
     set_text(TSRC, song.isrc)
     if song.bpm:
         set_single(TBPM, str(song.bpm))
@@ -184,13 +209,14 @@ def _embed_id3(
         audio.add(USLT(encoding=3, lang=(song.language or "und")[:3], desc="", text=lyrics))
     if cover_bytes:
         audio.delall("APIC")
+        cover_data, cover_mime = _cover_for_embed(cover_bytes)
         audio.add(
             APIC(
                 encoding=3,
-                mime=_image_mime(cover_bytes),
+                mime=cover_mime,
                 type=3,
                 desc="Cover",
-                data=cover_bytes,
+                data=cover_data,
             )
         )
     # filename explícito: um ID3() recém-criado não tem nome associado.
@@ -239,7 +265,9 @@ def _embed_vorbis(
     put("date", song.release_date)
     put("genre", song.genre)
     put("composer", song.composer)
-    put("organization", song.publisher)
+    put("organization", song.label or song.publisher)
+    put("copyright", song.copyright)
+    put("originaldate", song.original_date)
     put("isrc", song.isrc)
     put("language", song.language)
     if song.bpm:
@@ -266,9 +294,8 @@ def _embed_vorbis(
             audio.clear_pictures()  # type: ignore[attr-defined]
     if cover_bytes and hasattr(audio, "add_picture"):
         picture = Picture()
-        picture.data = cover_bytes
+        picture.data, picture.mime = _cover_for_embed(cover_bytes)
         picture.type = 3
-        picture.mime = _image_mime(cover_bytes)
         picture.desc = "Cover"
         with suppress(Exception):
             audio.add_picture(picture)  # type: ignore[attr-defined]
@@ -315,16 +342,15 @@ def _embed_mp4(
     put("\xa9wrt", song.composer)
     put("©cmt", song.page_url)
     put("©lyr", song.lyrics)
+    put("cprt", song.copyright)
     if number is not None:
         tags["trkn"] = [(int(number), int(total) if total else 0)]
     if disc is not None:
         tags["disk"] = [(int(disc), int(discs) if discs else 0)]
     if cover_bytes:
-        mime = _image_mime(cover_bytes)
+        cover_data, mime = _cover_for_embed(cover_bytes)
         fmt = MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG
-        # WebP não é suportado pelo contêiner MP4: sem capa nesse caso.
-        if mime != "image/webp":
-            tags["covr"] = [MP4Cover(cover_bytes, imageformat=fmt)]
+        tags["covr"] = [MP4Cover(cover_data, imageformat=fmt)]
     audio.tags = tags
     audio.save()
     return True

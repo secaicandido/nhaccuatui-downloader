@@ -20,7 +20,8 @@ def test_get_song_selects_main_song_not_related(router_client):
     assert song.artist == "Nghệ Sĩ Mẫu"
     assert song.album == "Album Mẫu"
     assert song.artists == ["Nghệ Sĩ Mẫu", "Nghệ Sĩ Hai"]
-    assert song.album_artist == "Nghệ Sĩ Mẫu"
+    # Sem artista-declarado no álbum, album_artist fica vazio (nunca o 1º artista)
+    assert song.album_artist == ""
     assert song.publisher == "BELIEVE MUSIC"
     assert song.release_date == "2026-02-28"
     assert song.cover_url == "https://image-cdn.nct.vn/song/fake_1000.jpg"
@@ -136,6 +137,8 @@ class _GraphStubClient:
                 {"key": "lossless", "value": 512, "fileSize": 29030400},
             ],
         }
+        if path.startswith("/api/v1/song/lyric/detail"):
+            return {"content": "Lời graph\nDòng hai"}
         if path.startswith("/api/v1/playlist/detail/"):
             second = {**song, "key": "SECONDKEY123", "name": "Cashmere"}
             return {"key": "7JTFGEzVIAVH", "name": "Museu", "listSong": [song, second]}
@@ -160,6 +163,7 @@ def test_get_song_graph_fallback_includes_status1_streams():
         normalize_input("https://www.nhaccuatui.com/song/C9YjlVHUdJcE")
     )
     assert song.extraction_source == "graph-api"
+    assert song.lyrics == "Lời graph\nDòng hai"
     assert [s.quality for s in song.streams] == ["128", "320", "lossless"]
     by_quality = {s.quality: s for s in song.streams}
     assert by_quality["128"].file_size == 2949120

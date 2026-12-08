@@ -31,7 +31,7 @@ from .extractor import NctExtractor, select_stream
 from .metadata import embed_metadata
 from .models import ChartInfo, PlaylistInfo, Song, SongRef, StreamOption
 from .urls import NormalizedURL, canonical_song_url, is_allowed_media_url, normalize_input
-from .utils import infer_extension, render_output_template, sanitize_filename
+from .utils import infer_extension, render_output_template, sanitize_filename, thumbnail_url
 
 ProgressCallback = Callable[[str, int, int | None, Path], None]
 _CHUNK_SIZE = 64 * 1024
@@ -125,6 +125,7 @@ class Downloader:
         index: int | None = None,
         track_total: int | None = None,
         parent_dir: Path | None = None,
+        album_hint: str | None = None,
     ) -> SongDownloadResult:
         try:
             song, stream = self.resolve_song(normalized)
@@ -148,7 +149,13 @@ class Downloader:
             result.song = song
             result.stream = stream
             if result.status == "downloaded":
-                self._post_process(result.path, song, track_number=index, track_total=track_total)  # type: ignore[arg-type]
+                self._post_process(
+                    result.path,
+                    song,
+                    track_number=index,
+                    track_total=track_total,
+                    album_hint=album_hint,
+                )  # type: ignore[arg-type]
             elif result.status == "skipped":
                 self._save_lyrics(result.path, song)  # type: ignore[arg-type]
             return result
@@ -160,7 +167,9 @@ class Downloader:
     def download_playlist(self, normalized: NormalizedURL) -> PlaylistDownloadResult:
         playlist = self._extractor.get_playlist(normalized)
         parent = self._collection_dir(playlist.title or playlist.key)
-        results = self._download_refs(playlist.songs, parent)
+        # O título da coleção é o álbum destas faixas (contexto autoritativo
+        # para TALB quando a faixa não declara álbum).
+        results = self._download_refs(playlist.songs, parent, album_hint=playlist.title)
         return PlaylistDownloadResult(playlist=playlist, results=results)
 
     def download_chart(self, normalized: NormalizedURL) -> ChartDownloadResult:
@@ -174,12 +183,18 @@ class Downloader:
             return self.options.output_dir / sanitize_filename(title)
         return self.options.output_dir
 
-    def _download_refs(self, refs: list[SongRef], parent: Path) -> list[SongDownloadResult]:
+    def _download_refs(
+        self, refs: list[SongRef], parent: Path, album_hint: str | None = None
+    ) -> list[SongDownloadResult]:
         def task(item: tuple[int, SongRef]) -> SongDownloadResult:
             index, ref = item
             ref_normalized = normalize_input(ref.url)
             return self.download_song(
-                ref_normalized, index=index, track_total=len(refs), parent_dir=parent
+                ref_normalized,
+                index=index,
+                track_total=len(refs),
+                parent_dir=parent,
+                album_hint=album_hint,
             )
 
         items = list(enumerate(refs, start=1))
@@ -367,6 +382,7 @@ class Downloader:
         *,
         track_number: int | None = None,
         track_total: int | None = None,
+        album_hint: str | None = None,
     ) -> None:
         if path is None:
             return
@@ -376,14 +392,13 @@ class Downloader:
                 effective = self._enricher.enrich(song)
             except Exception:
                 effective = song
+        if album_hint and not effective.album:
+            from dataclasses import replace as _replace
+
+            effective = _replace(effective, album=album_hint)
         self._save_lyrics(path, effective)
         if self.options.embed_metadata:
-            cover_bytes: bytes | None = None
-            if effective.cover_url:
-                try:
-                    cover_bytes = self._client.get_bytes(effective.cover_url)  # type: ignore[attr-defined]
-                except Exception:
-                    cover_bytes = None
+            cover_bytes = self._fetch_cover(effective.cover_url)
             embed_metadata(
                 path,
                 effective,
@@ -393,6 +408,21 @@ class Downloader:
                 disc_number=effective.disc_number,
                 total_discs=effective.total_discs,
             )
+
+    def _fetch_cover(self, cover_url: str | None) -> bytes | None:
+        """Baixa a capa; se a variante _1000 falhar, tenta a _300."""
+        if not cover_url:
+            return None
+        candidates = [cover_url]
+        thumb = thumbnail_url(cover_url)
+        if thumb and thumb != cover_url:
+            candidates.append(thumb)
+        for candidate in candidates:
+            try:
+                return self._client.get_bytes(candidate)  # type: ignore[attr-defined]
+            except Exception:
+                continue
+        return None
 
     def _save_lyrics(self, path: Path | None, song: Song) -> None:
         if not self.options.download_lyrics or path is None or not song.lyrics:

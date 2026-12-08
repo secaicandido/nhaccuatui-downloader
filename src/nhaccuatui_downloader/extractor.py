@@ -155,6 +155,12 @@ def _artists_list(data: dict[str, Any]) -> list[str]:
 
 
 def _album_artist(data: dict[str, Any], artists: list[str]) -> str:
+    """Artista do álbum só quando o álbum o declara.
+
+    Nunca derivar do primeiro artista participante: numa coletânea ou
+    faixa com features, o artista da faixa NÃO é o artista do álbum.
+    Desconhecido fica vazio (e o embed omite TPE2/albumartist).
+    """
     album = data.get("album")
     if isinstance(album, dict):
         name = _str_or_none(album.get("artistName") or album.get("artist"))
@@ -167,7 +173,7 @@ def _album_artist(data: dict[str, Any], artists: list[str]) -> str:
                     name = _str_or_none(item.get("name"))
                     if name:
                         return name
-    return artists[0] if artists else ""
+    return ""
 
 
 def _publisher_name(data: dict[str, Any]) -> str:
@@ -500,7 +506,19 @@ class NctExtractor:
         song_data = nested if isinstance(nested, dict) and _is_song_dict(nested) else data
         if not _is_song_dict(song_data):
             return None
-        return _dict_to_song(song_data, canonical_song_url(key), "graph-api")
+        song = _dict_to_song(song_data, canonical_song_url(key), "graph-api")
+        if not song.lyrics:
+            # O detalhe Graph não traz LyricDetail; a letra vem do endpoint
+            # de letra (parâmetro songKey, como no site).
+            try:
+                lyric_data = getter("/api/v1/song/lyric/detail", {"songKey": key})
+            except NhacCuaTuiError:
+                lyric_data = None
+            if isinstance(lyric_data, dict):
+                content = _str_or_none(lyric_data.get("content"))
+                if content:
+                    song.lyrics = content
+        return song
 
     def _song_from_homepage(self, key: str) -> Song | None:
         """Fallback resiliente: a discovery SSR traz dicts completos (com

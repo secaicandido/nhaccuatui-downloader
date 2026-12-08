@@ -231,6 +231,68 @@ def test_filename_with_dots_in_artist_is_not_truncated(tmp_path: Path):
     )
 
 
+def test_cover_fallback_to_thumbnail_when_hires_missing(tmp_path: Path):
+    from mutagen.id3 import ID3
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "_1000" in str(request.url):
+            return httpx.Response(404, text="missing")
+        if "image-cdn.nct.vn" in str(request.url):
+            return httpx.Response(200, content=b"\xff\xd8\xff\xe0thumbjpeg")
+        return httpx.Response(200, content=CONTENT, headers={"Content-Length": str(len(CONTENT))})
+
+    # MP3 real mínimo para o embed ter onde gravar:
+    frame = b"\xff\xfb\x90\x00" + b"\x00" * 413
+    mp3 = frame * 5
+
+    def mp3_handler(request: httpx.Request) -> httpx.Response:
+        if "image-cdn.nct.vn" in str(request.url):
+            return handler(request)
+        if "_1000" in str(request.url):
+            return httpx.Response(404)
+        return httpx.Response(200, content=mp3, headers={"Content-Length": str(len(mp3))})
+
+    song = make_song()
+    song.cover_url = "https://image-cdn.nct.vn/song/fake_1000.jpg"
+    client = make_client(mp3_handler)
+    dl = Downloader(
+        StubExtractor({"FAKEKEY1234": song}),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, enrich=False),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/song/FAKEKEY1234")
+    assert result.status == "downloaded"
+    tags = ID3(str(result.path))
+    apic_key = next(k for k in tags if k.startswith("APIC"))
+    assert tags[apic_key].data.startswith(b"\xff\xd8\xff\xe0thumbjpeg")
+
+
+def test_playlist_album_hint_fills_talb(tmp_path: Path):
+    from mutagen.id3 import ID3
+
+    frame = b"\xff\xfb\x90\x00" + b"\x00" * 413
+    mp3 = frame * 5
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=mp3, headers={"Content-Length": str(len(mp3))})
+
+    refs = [SongRef(key="KEYAAAA1111", url="https://www.nhaccuatui.com/song/KEYAAAA1111")]
+    playlist = PlaylistInfo(key="PLAYKEY12345", title="Museu", url="x", songs=refs)
+    song = make_song("KEYAAAA1111", "Poética Métrica")
+    song.album = None
+    client = make_client(handler)
+    dl = Downloader(
+        StubExtractor({"KEYAAAA1111": song}, playlist),
+        client,
+        DownloadOptions(output_dir=tmp_path, retries=0, enrich=False),
+    )
+    result = dl.download_url("https://www.nhaccuatui.com/playlist/playlist-mau-PLAYKEY12345.html")
+    assert result.succeeded == 1
+    tags = ID3(str(result.results[0].path))
+    assert str(tags["TALB"].text[0]) == "Museu"
+    assert str(tags["TRCK"].text[0]) == "1/1"
+
+
 def test_download_saves_lyrics_sidecar(tmp_path: Path):
     song = make_song()
     song.lyrics = "Lời bài hát mẫu"

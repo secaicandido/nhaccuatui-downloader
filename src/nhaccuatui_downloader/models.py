@@ -60,6 +60,9 @@ class Song:
     album_artist: str = ""
     composer: str = ""
     publisher: str = ""
+    label: str = ""
+    copyright: str = ""
+    original_date: str | None = None
     track_number: int | None = None
     total_tracks: int | None = None
     disc_number: int | None = None
