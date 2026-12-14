@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.13-slim
 
 # ffmpeg é necessário apenas para streams HLS (.m3u8).
 RUN apt-get update \
