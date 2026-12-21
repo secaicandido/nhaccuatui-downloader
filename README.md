@@ -15,7 +15,7 @@ para scripts (tabela, JSON, copiar links, TXT para IDM).
 > (licença compatível, gravação própria, domínio público) ou que esteja
 > publicamente acessível para uso pessoal, conforme os termos do
 > NhacCuaTui e a lei local. O projeto **não contorna VIP, login, CAPTCHA
-> nem DRM**. Detalhes de segurança: [docs/SECURITY.md](docs/SECURITY.md).
+> nem DRM**. Detalhes de segurança: [docs/SECURITY.md](https://github.com/secaicandido/nhaccuatui-downloader/blob/main/docs/SECURITY.md).
 
 ## ▶️ Quickstart (30 segundos)
 
@@ -32,7 +32,7 @@ cd nhaccuatui-downloader
 O `./run.sh` cria a `.venv/` e instala tudo na primeira vez — não é
 preciso activar nada à mão. Alternativas: `source .venv/bin/activate`
 e usar `nhaccuatui-downloader …`, ou `python main.py …` com a venv activa.
-Problemas? Veja [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
+Problemas? Veja [docs/TROUBLESHOOTING.md](https://github.com/secaicandido/nhaccuatui-downloader/blob/main/docs/TROUBLESHOOTING.md).
 
 ## ✨ Funcionalidades
 
@@ -106,7 +106,7 @@ Opções de `download` (as restantes seguem o mesmo padrão; ver `--help`):
 
 Códigos de saída: `0` sucesso · `1` uma ou todas as URLs falharam · `2` uso inválido.
 
-**Configuração:** copie [.env.example](.env.example) e ajuste `NCT_*`
+**Configuração:** copie [.env.example](https://github.com/secaicandido/nhaccuatui-downloader/blob/main/.env.example) e ajuste `NCT_*`
 (`NCT_OUTPUT_DIR`, `NCT_QUALITY`, `NCT_WORKERS`, `NCT_RETRIES`,
 `NCT_TIMEOUT`, `NCT_USER_AGENT` e, só para a tua própria conta, `NCT_COOKIE`).
 
@@ -137,7 +137,7 @@ descompacta o payload e encontra a música **pela chave** (a página contém
 também fila/relacionadas), lê `streamURL`/`qualityDownload` respeitando a
 marca VIP e, se o formato mudar, cai para JSON-LD → `og:audio` → tags de
 media → varredura. O download usa `.part` + `Range` + `os.replace()`.
-Detalhes e decisões: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Detalhes e decisões: [docs/ARCHITECTURE.md](https://github.com/secaicandido/nhaccuatui-downloader/blob/main/docs/ARCHITECTURE.md).
 
 ## 🐳 Docker
 

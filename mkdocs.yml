@@ -1,0 +1,53 @@
+site_name: NhacCuaTui Downloader
+site_description: CLI, biblioteca Python e UI web local para baixar músicas, vídeos, álbuns, playlists e charts do NhacCuaTui.
+site_url: https://secaicandido.github.io/nhaccuatui-downloader/
+repo_url: https://github.com/secaicandido/nhaccuatui-downloader
+repo_name: secaicandido/nhaccuatui-downloader
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  language: pt
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-7
+        name: Mudar para modo escuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/brightness-4
+        name: Mudar para modo claro
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+    - toc.integrate
+  icon:
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+
+nav:
+  - Início: index.md
+  - Arquitetura: ARCHITECTURE.md
+  - Segurança: SECURITY.md
+  - Problemas frequentes: TROUBLESHOOTING.md
+  - Contribuir: CONTRIBUTING.md
+  - Código de conduta: CODE_OF_CONDUCT.md
+  - Changelog: CHANGELOG.md
